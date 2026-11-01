@@ -1,3 +1,5 @@
+// UDP association lifetime checks informed by PavelLizunov/sing-box-vpnctl
+// (GPL-3.0). See NOTICE and docs/vpnrouter-review.md.
 package exit
 
 import (
@@ -64,7 +66,10 @@ func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
 
 func (c *Client) Close() error {
 	c.once.Do(func() {
+		c.amu.Lock()
 		close(c.closed)
+		clear(c.assocs)
+		c.amu.Unlock()
 		c.mu.Lock()
 		if c.sess != nil {
 			_ = c.sess.Close()
@@ -146,6 +151,18 @@ func (c *Client) DialContext(ctx context.Context, network string, dest M.Socksad
 func (c *Client) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
 	c.amu.Lock()
 	defer c.amu.Unlock()
+	select {
+	case <-c.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+	}
+	// next wraps at 16 bits. A full table would spin here holding amu,
+	// preventing even an association close from freeing a slot.
+	if len(c.assocs) == 1<<16 {
+		return nil, errors.New("exit: no free UDP association IDs")
+	}
 	for {
 		c.next++
 		if _, taken := c.assocs[c.next]; !taken {
@@ -215,6 +232,13 @@ func (a *clientAssoc) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (a *clientAssoc) WriteTo(b []byte, addr net.Addr) (int, error) {
+	select {
+	case <-a.done:
+		return 0, net.ErrClosed
+	case <-a.c.closed:
+		return 0, net.ErrClosed
+	default:
+	}
 	dest := M.SocksaddrFromNet(addr)
 	frame, err := EncodeUDPFrame(a.id, dest, b)
 	if err != nil {
