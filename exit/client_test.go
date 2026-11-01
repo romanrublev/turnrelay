@@ -110,3 +110,48 @@ func TestClientListenPacketAssociations(t *testing.T) {
 		}
 	}
 }
+
+func TestAssociationLifetime(t *testing.T) {
+	c := newClient(t, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.ListenPacket(ctx, M.Socksaddr{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled listen: %v", err)
+	}
+	a, err := c.ListenPacket(t.Context(), M.Socksaddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	if _, err := a.WriteTo([]byte("closed"), c.server); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("write after association close: %v", err)
+	}
+	b, err := c.ListenPacket(t.Context(), M.Socksaddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if _, err := c.ListenPacket(t.Context(), M.Socksaddr{}); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("listen after client close: %v", err)
+	}
+	if _, err := b.WriteTo([]byte("closed"), c.server); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("write after client close: %v", err)
+	}
+}
+
+func TestAssociationIDsExhausted(t *testing.T) {
+	c := newClient(t, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1})
+	// Reserve the entire 16-bit space without allocating 65536 receive queues.
+	for i := range 1 << 16 {
+		c.assocs[uint16(i)] = nil
+	}
+	if _, err := c.ListenPacket(t.Context(), M.Socksaddr{}); err == nil {
+		t.Fatal("allocated an ID from a full table")
+	}
+	delete(c.assocs, 10)
+	conn, err := c.ListenPacket(t.Context(), M.Socksaddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+}
