@@ -1,3 +1,5 @@
+// Lifecycle and connected UDP support informed by PavelLizunov/sing-box-vpnctl
+// (GPL-3.0). See NOTICE and docs/vpnrouter-review.md.
 package singbox
 
 import (
@@ -24,7 +26,8 @@ import (
 )
 
 var (
-	_ adapter.Outbound = (*Outbound)(nil)
+	_ adapter.Outbound  = (*Outbound)(nil)
+	_ adapter.Lifecycle = (*Outbound)(nil)
 )
 
 // Outbound is a sing-box outbound that wraps the core turnrelay.Dialer. In
@@ -40,6 +43,10 @@ type Outbound struct {
 	exit   bool
 	mu     sync.Mutex
 	client *exit.Client // exit mode only, created in Start
+
+	// Serialize startup and cleanup independently of interface callbacks.
+	lifecycleMu     sync.Mutex
+	started, closed bool
 
 	// Default-interface subscription: the signal that the path changed.
 	monitor   tun.DefaultInterfaceMonitor
@@ -122,18 +129,33 @@ func dialHook(ctx context.Context, options option.DialerOptions) (func(context.C
 // sing-box starts it first and the pool is filling before the endpoint binds.
 // In exit mode it also opens the datagram pipe to the exit server and wraps
 // it in an exit.Client.
-func (o *Outbound) Start(stage adapter.StartStage) error {
+func (o *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
 	}
-	if err := o.dialer.Start(o.ctx); err != nil {
+	o.lifecycleMu.Lock()
+	defer o.lifecycleMu.Unlock()
+	if o.closed {
+		return net.ErrClosed
+	}
+	if o.started {
+		return nil
+	}
+	ctx := scope.Context()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// The scope owns teardown, including a failed start in a later component.
+	scope.Add(o.Close)
+	if err := o.dialer.Start(ctx); err != nil {
+		return err
+	}
+	o.started = true
 	o.watchDefaultInterface()
 	if !o.exit {
 		return nil
 	}
-	pc, err := o.dialer.ListenPacket(o.ctx, M.Socksaddr{})
+	pc, err := o.dialer.ListenPacket(ctx, M.Socksaddr{})
 	if err != nil {
 		return err
 	}
@@ -187,12 +209,19 @@ func (o *Outbound) watchDefaultInterface() {
 }
 
 func (o *Outbound) Close() error {
+	o.lifecycleMu.Lock()
+	defer o.lifecycleMu.Unlock()
+	if o.closed {
+		return nil
+	}
+	o.closed = true
 	if o.monitor != nil && o.ifaceCB != nil {
 		o.monitor.UnregisterCallback(o.ifaceCB)
 		o.ifaceCB = nil
 	}
 	o.mu.Lock()
 	c := o.client
+	o.client = nil
 	o.mu.Unlock()
 	if c != nil {
 		_ = c.Close()
@@ -217,7 +246,40 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 	if err != nil {
 		return nil, err
 	}
+	if N.NetworkName(network) == N.NetworkUDP {
+		if !destination.IsIP() || destination.Addr.IsUnspecified() || destination.Port == 0 {
+			return nil, E.New("turnrelay: connected UDP needs a peer IP and port")
+		}
+		pc, err := c.ListenPacket(ctx, destination)
+		if err != nil {
+			return nil, err
+		}
+		return &udpConn{PacketConn: pc, peer: destination.UDPAddr()}, nil
+	}
 	return c.DialContext(ctx, network, destination)
+}
+
+// sing-box may ask for a connected UDP socket instead of a PacketConn.
+// Keep replies from unrelated senders out of the connected stream.
+type udpConn struct {
+	net.PacketConn
+	peer *net.UDPAddr
+}
+
+func (u *udpConn) RemoteAddr() net.Addr { return u.peer }
+
+func (u *udpConn) Write(p []byte) (int, error) { return u.WriteTo(p, u.peer) }
+
+func (u *udpConn) Read(p []byte) (int, error) {
+	for {
+		n, addr, err := u.ReadFrom(p)
+		if err != nil {
+			return 0, err
+		}
+		if src, ok := addr.(*net.UDPAddr); ok && src.Port == u.peer.Port && src.IP.Equal(u.peer.IP) {
+			return n, nil
+		}
+	}
 }
 
 func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {

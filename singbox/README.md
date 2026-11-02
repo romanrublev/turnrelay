@@ -8,13 +8,19 @@ library stays free of the sing-box dependency tree.
 
 ## Config
 
+The fragments below assume your application defines the named rule sets.
+Use a literal IP for the VPS. For a self-hosted relay, select
+`"provider": "static"` and supply `turn_server`, `turn_username` and `turn_password`
+instead of a call link. Keep credentials out of version control.
+
 ```json
 {
   "outbounds": [
     { "type": "turnrelay", "tag": "relay",
       "provider": "vk", "call_link": "https://vk.ru/call/join/<hash>",
       "server": "203.0.113.5", "server_port": 56004,
-      "connections": 30, "mode": "srtp" }
+      "connections": 30, "mode": "srtp" },
+    { "type": "direct", "tag": "direct" }
   ],
   "endpoints": [
     { "type": "wireguard", "tag": "wg", "detour": "relay",
@@ -43,7 +49,7 @@ apply to the sockets towards the VK API and the relay.
 
 ## Exit mode (no WireGuard)
 
-With a `turnrelay-server` on the VPS (see `docs/server-setup.md`), set
+With a `turnrelay-server` on the VPS (see the [server guide](../docs/server-setup.md)), set
 `server_type` to `exit`: the outbound becomes a normal TCP+UDP proxy outbound
 and no `wireguard` endpoint is needed.
 
@@ -52,6 +58,7 @@ and no `wireguard` endpoint is needed.
   "outbounds": [
     { "type": "turnrelay", "tag": "relay",
       "server_type": "exit", "password": "<pre-shared password>",
+      "server_fingerprint": "<verified 64-character hex fingerprint>",
       "provider": "vk", "call_link": "https://vk.ru/call/join/<hash>",
       "server": "203.0.113.5", "server_port": 56004,
       "connections": 30, "mode": "srtp" },
@@ -65,7 +72,10 @@ and no `wireguard` endpoint is needed.
 ```
 
 `server_type` defaults to `wireguard` (the detour setup above). In `exit`
-mode `password` is required.
+mode `password` is required. TCP uses `DialContext`. For UDP, use
+`ListenPacket` for multiple destinations or `DialContext` with a numeric
+peer IP and a nonzero port for a connected socket. Connected reads accept
+only replies from that peer.
 
 ### Authenticating the exit server (recommended)
 
@@ -83,46 +93,23 @@ The client then verifies the server's certificate and refuses any other. This
 is how WebRTC authenticates DTLS, so the call-media disguise is unaffected.
 Without `server_fingerprint` the legacy unauthenticated behaviour is kept.
 
-## Building a custom sing-box
+## Integrating the outbound
 
-sing-box registers outbounds at build time. Build a small binary that adds
-turnrelay to the standard registry:
+This module targets **sing-box v1.14.10**. A stock sing-box binary does not
+register `turnrelay`. See [the application engine](../app/internal/engine/engine.go)
+for a complete example and [the loopback test](../app/internal/engine/engine_test.go)
+for a configuration that requires no privileged interface.
 
-```go
-package main
+1. Pass the result of `include.OutboundRegistry()` to
+   `turnrelaybox.RegisterOutbound` and use that same registry in `box.Context`.
+2. Decode the configuration with that context before calling `box.New`.
+3. Start the box and call `Close` on shutdown. The manager passes a child
+   `*adapter.Scope` to the outbound and closes its workers, subscription and
+   exit client with that scope.
 
-import (
-	"context"
-	"log"
-
-	"github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/include"
-
-	turnrelaybox "github.com/romanrublev/turnrelay/singbox"
-)
-
-func main() {
-	outboundRegistry := include.OutboundRegistry()
-	turnrelaybox.RegisterOutbound(outboundRegistry)
-	ctx := box.Context(context.Background(),
-		include.InboundRegistry(), outboundRegistry, include.EndpointRegistry(),
-		include.DNSTransportRegistry(), include.ServiceRegistry(),
-		include.CertificateProviderRegistry())
-	// Feed ctx to box.New and run it as the sing-box CLI does; see the
-	// sing-box cmd/sing-box sources for the full main.
-	instance, err := box.New(box.Options{Context: ctx, Options: parsedOptions})
-	if err != nil {
-		log.Fatal(err)
-	}
-	log.Fatal(instance.Start())
-}
-```
-
-GUI clients that already build sing-box (registering their own outbounds) add
-the same one `RegisterOutbound` line to their registry.
-
-## Version
-
-Built against sing-box `v1.14.0`. To use a different sing-box version, bump it
-in this module's `go.mod`; the outbound registry API is stable across
-`v1.11`..`v1.14`.
+The old single-argument `Start` contract in v1.14.0 and v1.14.1 is incompatible
+with this adapter. In v1.14.4 and v1.14.10 the manager skips outbounds that
+do not implement `adapter.Lifecycle`, even when configuration decoding succeeds.
+The module checks the interface at compile time. Run `make singbox` from the
+repository root to test the pinned version and `make check-latest` to run the
+adapter tests as an external consumer with the latest stable sing-box.
