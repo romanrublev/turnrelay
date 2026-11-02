@@ -2,6 +2,7 @@ package singbox_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -56,6 +57,28 @@ func echoVPS(t *testing.T) *obfstest.Server {
 	return srv
 }
 
+// Use the same lifecycle assertion and child scope as sing-box's outbound
+// manager. Calling a locally declared Start method would mask API drift.
+func startOutbound(t *testing.T, ob adapter.Outbound) *adapter.Scope {
+	t.Helper()
+	lifecycle, ok := ob.(adapter.Lifecycle)
+	if !ok {
+		t.Fatal("sing-box would skip this outbound during startup")
+	}
+	scope := adapter.NewScope(t.Context(), log.NewNOPFactory().Logger())
+	t.Cleanup(func() {
+		if err := scope.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, stage := range adapter.ListStartStages {
+		if err := scope.Start(ob.Tag(), lifecycle, stage); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return scope
+}
+
 func TestRegisterAndDialThroughOutbound(t *testing.T) {
 	ts := turntest.Start(t)
 	vps := echoVPS(t)
@@ -78,11 +101,6 @@ func TestRegisterAndDialThroughOutbound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if c, ok := ob.(interface{ Close() error }); ok {
-			_ = c.Close()
-		}
-	})
 	if ob.Type() != turnrelaybox.TypeTurnrelay {
 		t.Fatalf("type %q", ob.Type())
 	}
@@ -90,12 +108,7 @@ func TestRegisterAndDialThroughOutbound(t *testing.T) {
 		t.Fatalf("network %v", got)
 	}
 
-	// Start the pool (the outbound implements the sing-box lifecycle).
-	if err := ob.(interface {
-		Start(stage adapter.StartStage) error
-	}).Start(adapter.StartStateStart); err != nil {
-		t.Fatal(err)
-	}
+	scope := startOutbound(t, ob)
 
 	// Datagram round trip through the outbound.
 	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -127,6 +140,12 @@ func TestRegisterAndDialThroughOutbound(t *testing.T) {
 	if _, err := ob.DialContext(dialCtx, "tcp", M.ParseSocksaddr("1.1.1.1:443")); err == nil {
 		t.Fatal("tcp should be refused")
 	}
+	if err := scope.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write([]byte("after stop")); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("write after scope closed: %v, want net.ErrClosed", err)
+	}
 }
 
 func tcpEcho(t *testing.T) net.Addr {
@@ -148,7 +167,7 @@ func tcpEcho(t *testing.T) net.Addr {
 	return ln.Addr()
 }
 
-func TestExitModeDialsTCPThroughRegistry(t *testing.T) {
+func TestExitModeThroughRegistry(t *testing.T) {
 	ts := turntest.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -174,15 +193,10 @@ func TestExitModeDialsTCPThroughRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ob.(interface{ Close() error }).Close() })
 	if got := ob.Network(); len(got) != 2 {
 		t.Fatalf("network %v, want tcp and udp", got)
 	}
-	if err := ob.(interface {
-		Start(stage adapter.StartStage) error
-	}).Start(adapter.StartStateStart); err != nil {
-		t.Fatal(err)
-	}
+	scope := startOutbound(t, ob)
 	echo := tcpEcho(t)
 	dialCtx, cancel2 := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel2()
@@ -198,6 +212,61 @@ func TestExitModeDialsTCPThroughRegistry(t *testing.T) {
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "ping" {
 		t.Fatalf("%q err %v", buf, err)
+	}
+	t.Run("connected UDP", func(t *testing.T) {
+		for _, invalid := range []string{"example.org:53", "0.0.0.0:53", "127.0.0.1:0"} {
+			if conn, err := ob.DialContext(dialCtx, "udp", M.ParseSocksaddr(invalid)); err == nil {
+				conn.Close()
+				t.Fatalf("accepted invalid UDP peer %s", invalid)
+			}
+		}
+		peer, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close()
+		dest := M.SocksaddrFromNet(peer.LocalAddr())
+		udp, err := ob.DialContext(dialCtx, "udp", dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer udp.Close()
+		if udp.RemoteAddr().String() != dest.String() {
+			t.Fatalf("remote = %v, want %v", udp.RemoteAddr(), dest)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		peer.SetDeadline(deadline)
+		udp.SetDeadline(deadline)
+		if _, err := udp.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 32)
+		n, from, err := peer.ReadFrom(buf)
+		if err != nil || string(buf[:n]) != "ping" {
+			t.Fatalf("peer received %q: %v", buf[:n], err)
+		}
+		other, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer other.Close()
+		if _, err := other.WriteTo([]byte("other peer"), from); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := peer.WriteTo([]byte("pong"), from); err != nil {
+			t.Fatal(err)
+		}
+		n, err = udp.Read(buf)
+		if err != nil || string(buf[:n]) != "pong" {
+			t.Fatalf("client received %q: %v", buf[:n], err)
+		}
+	})
+	if err := scope.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if pc, err := ob.ListenPacket(ctx, M.Socksaddr{}); err == nil {
+		pc.Close()
+		t.Fatal("exit accepted a new association after shutdown")
 	}
 }
 

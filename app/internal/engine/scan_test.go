@@ -59,11 +59,11 @@ func TestScanHealthGaugeHandovers(t *testing.T) {
 		t.Fatalf("handovers=%d, want 4", c.Handovers.Load())
 	}
 	if c.ActiveWorkers.Load() != 60 || c.MeanRTTMs.Load() != 90 {
-		t.Fatalf("other gauge fields broken: %+v", c)
+		t.Fatalf("active=%d rtt=%d, want 60 and 90", c.ActiveWorkers.Load(), c.MeanRTTMs.Load())
 	}
 	// An older gauge line (no handovers) must still be accepted.
 	scanLine("outbound/turnrelay[relay]: mux: health active=58 evictions=1 max_loss_bp=20 mean_rtt_ms=99", &c)
 	if c.ActiveWorkers.Load() != 58 || c.MeanRTTMs.Load() != 99 {
-		t.Fatalf("legacy gauge line rejected: %+v", c)
+		t.Fatalf("legacy gauge: active=%d rtt=%d, want 58 and 99", c.ActiveWorkers.Load(), c.MeanRTTMs.Load())
 	}
 }

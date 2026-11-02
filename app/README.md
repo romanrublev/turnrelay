@@ -1,9 +1,15 @@
 # turnrelay
 
-A native VPN client (macOS first) that tunnels traffic over a TURN relay
-transport to a VPS, so the VPS's IP is your visible egress.
+The macOS and Linux client runs sing-box in a privileged daemon and uses
+the `turnrelay` CLI to manage it. The optional menu bar runs as the login user.
+The current source embeds sing-box v1.14.10.
 
-## Build
+## Choose a build
+
+- On Apple Silicon, [Homebrew](../packaging/homebrew/README.md) installs
+  the published binaries. Use `turnrelay` in place of `./bin/turnrelay` below.
+- To build this checkout, install Go 1.27 or newer and run the following
+  from the `app/` directory.
 
 ```
 ./build.sh
@@ -18,30 +24,28 @@ and produces `bin/turnrelay`.
 sudo ./bin/turnrelay install
 ```
 
-This copies the binary to a root-owned location
-(`/Library/PrivilegedHelperTools/xyz.rublev.turnrelayd`) and writes a launchd
-daemon (`/Library/LaunchDaemons/xyz.rublev.turnrelayd.plist`) that runs it as
-`daemon` at boot. Pointing the root service at a root-owned copy, rather than at
-the binary you built in a user-writable directory, is deliberate: a root daemon
-whose program file an unprivileged user can overwrite is a local root
-escalation. `install` records your uid as the control-socket owner so your
-unprivileged CLI commands can talk to the privileged daemon. Run `sudo
-./bin/turnrelay uninstall` to remove it.
+Installation copies the executable to a root-owned location and records the
+invoking user's UID for local control. The daemon starts at boot. To replace an installed
+service, disconnect with `down`, run `sudo ./bin/turnrelay uninstall` and
+install the new binary. The profile remains in your home directory.
+
+| System | Service | Profile for the login user |
+|---|---|---|
+| macOS | launchd, `xyz.rublev.turnrelayd` | `~/Library/Application Support/turnrelay/profile.json` |
+| Linux | systemd, `turnrelay.service` | `$XDG_CONFIG_HOME/turnrelay/profile.json`, normally `~/.config/turnrelay/profile.json` |
 
 ## Configure
 
-Write a profile to:
-
-```
-~/Library/Application Support/turnrelay/profile.json
-```
-
-with permissions `0600`:
+Create the profile directory as the login user and restrict the file to mode
+`0600`. Use a [configured server](../docs/server-setup.md). Replace all
+placeholders and the example IP. The desktop profile currently requires a VK
+link. For a static TURN account use the [external adapter](../singbox/README.md)
+or the standalone bridge.
 
 ```json
 {
   "link": "...",
-  "server": "vps.example.com:443",
+  "server": "203.0.113.5:56004",
   "connections": 18,
   "mode": "srtp",
   "wg_private_key": "...",
@@ -52,7 +56,10 @@ with permissions `0600`:
 
 Fields:
 - `link` - the TURN relay connection link/credential for the provider (VK).
-- `server` - the VPS address the relay connects through.
+- `links` - an array of links, accepted alongside or instead of `link`.
+- `server` - a literal IP and port. Use brackets around IPv6 addresses.
+- `log_level` - defaults to `info`. The counters derived from debug logs
+  may remain zero at this level.
 - `connections` - number of relay connections/workers to use.
 - `mode` - transport mode (e.g. `srtp`).
 - `wg_private_key` - this client's WireGuard private key.
@@ -67,42 +74,25 @@ Exit mode (no WireGuard, `turnrelay-server` on the VPS) instead sets:
   client pins it and authenticates the server against an on-path MITM. The
   `wg_*` fields are unused in exit mode.
 
-## Use
+## Use and verify
 
-```
-sudo ./bin/turnrelay install    # once
+```sh
 ./bin/turnrelay up
-./bin/turnrelay status          # expect: connected ... egress=<VPS ip>
+./bin/turnrelay status
+./bin/turnrelay status --json
 ./bin/turnrelay down
 ```
 
-`turnrelay status` reports `egress=<ip>`; after `up` succeeds this should be
-the VPS's IP, not your local ISP's.
+The tray invokes the same CLI on PATH. Start `turnrelay-tray` after installing
+the daemon. Set `TURNRELAY_BIN` if the executable is outside PATH.
 
-## Critical first-run check
+`connected` indicates that the engine is running. It does not confirm that
+traffic reaches the VPS. The daemon invokes `curl` against
+`https://api.ipify.org` every 15 seconds to report the observed IPv4 egress.
+A blank value means no successful result is available for that poll.
 
-This is the top risk in the design and must be verified manually on first run
-of a real build against a real VPS:
-
-1. `./bin/turnrelay up`
-2. `./bin/turnrelay status` - confirm it reports the VPS IP as egress.
-3. `curl -4 https://api.ipify.org` (no proxy set) - this must return the VPS
-   IP, confirming default IPv4 traffic is actually routed through the tunnel.
-4. Watch the daemon: it must stay healthy and the connection must not loop -
-   i.e. the outbound TURN/relay sockets themselves must not get pulled back
-   into the tun interface, which would cut off or saturate the relay
-   connection.
-
-If step 4 shows a routing loop (the daemon's own outbound sockets getting
-routed back through the tunnel), **stop and note it** - do not work around it
-silently. The configured fallback is an explicit socket-mark exclusion for
-the daemon's outbound connections (excluding marked traffic from the tun
-route), in addition to relying on `auto_detect_interface` alone.
-
-5. `./bin/turnrelay down` - confirm it cleans up and egress returns to normal.
-
-## Notes
-
-This checklist is macOS-only for this plan and is not wired into CI: it
-needs root, real network access, and a real tun interface, none of which are
-available in CI.
+For a first run, record the normal IPv4 egress. After `up`, check that
+`status` and an independent request from an application without an explicit
+proxy show the expected VPS egress. Stop with `down` if routing fails or
+loops. Confirm that normal connectivity returns. This checks only the tested
+IPv4 path. CI uses local peers without a privileged TUN or a live provider.
