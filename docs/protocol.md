@@ -459,8 +459,8 @@ Verified so far: the docker interop test in `test/integration/` runs
 `turnrelay-udp` in `srtp` mode with static coturn credentials against the
 unmodified anton48 `add-server-srtp-layer` server; the server accepted 4
 connections into one group, a WireGuard tunnel came up over the pipe and an
-HTTP request through it returned the expected body. Real VK relays are exercised through the VK provider end to end; the `wrap`
-and `dtls` modes against their servers are covered by in-process tests.
+HTTP request through it returned the expected body. The in-process suite covers `wrap` and `dtls` with local peers.
+Neither this suite nor the Docker lab verifies live VK availability.
 
 ## 10. Proxy-exit mode (`server_type: exit`)
 
@@ -479,28 +479,34 @@ with a one-byte discriminator. Control frames keep their `0xff` prefix
 
 | First byte | Meaning | Body |
 |---|---|---|
-| `0x00` | KCP packet | one raw KCP packet |
-| `0x01` | UDP datagram | `[assoc BE u16][atyp][addr][port BE u16][payload]` |
+| `0x00` | KCP side | loss sequence (u32), then one FEC shard |
+| `0x01` | UDP side | one FEC shard |
 | `0xff` | control frame | hello / probe / auth (section 5) |
 
-`atyp`/`addr`/`port` use the SOCKS5 address form (`0x01` IPv4, `0x03` domain
-with a 1-byte length, `0x04` IPv6). Domains are resolved on the exit server
-(remote DNS, no client-side leak).
+**Block framing.** Multi-byte fields here are big-endian. Both data paths
+use the [block codec](../exit/fecblock.go). The shard header contains a
+block ID (u32), shard index (u8), data count (u8) and parity count (u8).
+Data shards contain an original length (u16), payload and zero padding.
+Parity covers these length-prefixed shards. A zero parity count still uses
+the same framing. Each path batches up to ten payloads per block, with
+separate flush intervals and adaptive parity based on KCP-side loss.
 
-**TCP (`0x00`).** One smux session runs over one KCP session over the pipe;
-each TCP connection is one smux stream that opens with a header
-`[0x01 CONNECT][atyp][addr][port]`, after which raw bytes flow both ways. KCP
-runs with no block cipher and no FEC: every allocation is already encrypted
-end to end by DTLS/SRTP, so KCP only supplies reliability and ordering over
-the striped, lossy pipe. KCP is tuned for that path (fast retransmit,
-`SetMtu(1200)` so a KCP packet plus the discriminator plus obfs overhead fits
-one relayed datagram); these are tunables, not wire constants.
+**TCP.** Each decoded payload on the KCP side is a KCP packet. The outer
+loss sequence is stripped by [Demux](../exit/demux.go) before block decoding.
+KCP's built-in FEC is disabled. The current [KCP tuning](../exit/kcp.go)
+uses MTU 1187. A smux stream starts with `[0x01 CONNECT][atyp][addr][port]`
+and then carries the TCP byte stream.
 
-**UDP (`0x01`).** UDP does not go through KCP; each datagram is framed
-directly with an `assoc` id (one per client `ListenPacket`, so replies reach
-the conn that sent them) and the destination. The server keeps one outbound
-UDP socket per (session, assoc) and maps replies back into frames whose
-address is the reply source.
+**UDP.** The decoded payload is
+`[flow sequence u32][association u16][atyp][addr][port u16][payload]`.
+Addresses on both paths use the SOCKS5 representation. A client binds one
+association ID per packet socket. The server uses one UDP socket per session
+and association. Replies carry the source address. The sequence drives
+[per-flow reordering](../exit/reorder.go) after block decoding. The 12 ms gap
+threshold is checked on incoming traffic, so it is not a delivery deadline.
+
+Use matching client and server revisions. The UDP sequence prefix was
+introduced in v0.6.0-beta. Older layouts are not negotiated.
 
 **Authentication.** Exit mode requires a `password`. Each worker sends the
 `auth` frame (section 5) right after its hello; the server verifies

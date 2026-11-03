@@ -31,7 +31,13 @@ Reduce that risk:
 
 With `server_type: exit` (the `turnrelay-server` deployment) there is no
 WireGuard: the confidentiality boundary is the per-allocation DTLS/SRTP, and
-the server dials destinations on your behalf. This adds two requirements.
+the server dials destinations on your behalf.
+
+- Set `server_fingerprint` in the desktop profile or sing-box outbound.
+  Verify the SHA-256 fingerprint through a trusted channel and persist
+  the server certificate across restarts. The field is optional for older
+  profiles. Leaving it out skips server identity verification, even when a
+  password is present. See the [exit guide](singbox/README.md#authenticating-the-exit-server-recommended).
 
 - A pre-shared `password` is mandatory and authenticates the session (an
   HMAC of the session id). It is a shared secret: anyone who holds it can

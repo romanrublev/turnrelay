@@ -13,3 +13,7 @@ This project reuses ideas and, where noted in file headers, code from:
 - amurcanov/proxy-turn-vk-android (GPL-3.0): WDTT-WRAP-v1 envelope.
 
 No code from amurcanov/csqtt (PolyForm Noncommercial 1.0.0) is used.
+
+The sing-box lifecycle, connected UDP and association lifetime changes draw
+on the TurnRelay integration in PavelLizunov/sing-box-vpnctl (GPL-3.0),
+revision bf70c45e8759e328e250ba7eab6d61e4202005d0. See docs/vpnrouter-review.md.
