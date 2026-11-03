@@ -17,11 +17,21 @@ turnrelay is in beta and contributions are welcome.
 
 ## Development
 
+The tray needs a C compiler and, on Ubuntu, `libayatana-appindicator3-dev`
+and `pkg-config`.
+
 ```bash
-make test    # go test -race ./...
-make vet     # go vet ./...
-make build   # bin/turnrelay-udp
+make vet test build    # core and all three CLIs
+make singbox           # adapter with the pinned sing-box
+make check-app         # vet, race tests and build with release features
+make check-tray        # vet, race tests and build for the menu
+make check-latest      # external consumer with the latest stable sing-box
 ```
+
+CI runs all four modules on Linux and macOS and repeats engine startup and
+shutdown ten times under the race detector. The external check needs access
+to the Go module proxy. It uses the local adapter and its published core
+dependency, ignoring the nested module's local replacements.
 
 - Tests run in-process against local stand-ins (a pion/turn server, obfs
   servers) and never touch VK. Keep it that way; a live-VK test belongs in a

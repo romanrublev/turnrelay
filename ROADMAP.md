@@ -18,7 +18,7 @@ scope may change.
   captcha solved automatically) and `static` (fixed credentials for any relay,
   e.g. self-hosted coturn).
 - Quota-aware credential pool: about 18 allocations per credential, automatic
-  re-fetch, cooldowns, work-stealing uplink with no datagram loss.
+  re-fetch, cooldowns and a shared uplink queue.
 - `turnrelay-udp` CLI: a local UDP bridge that a WireGuard client points at,
   so the transport works with sing-box (or any WireGuard client) today.
 - Server side: works with the unmodified upstream relay-side server; a docker
@@ -33,18 +33,17 @@ scope may change.
   optional. The sing-box outbound gains `server_type: "exit"` (a normal
   TCP+UDP outbound) and `turnrelay-proxy` is a local SOCKS5 front for any
   other client.
+- System client for macOS and Linux, a separate tray and Apple Silicon Homebrew builds.
+- sing-box 1.14.10 lifecycle support, connected exit UDP sockets and an
+  external consumer check.
+- Adaptive block recovery and per-flow UDP reordering.
 
 ## Next
 
-**Upstream sing-box integration.**
-
-The outbound ships today as the external `singbox/` module, which already
-gives the single-block config and works inside sing-box-based clients
-(including on iOS, where the one-VPN limit rules out a second app). What is
-still open is whether it also lands in-tree, behind a `with_turnrelay` build
-tag like `with_wireguard`, via an upstream PR to SagerNet/sing-box. An RFC is
-drafted in [docs/sing-box-rfc.md](docs/sing-box-rfc.md); this is a question
-for the sing-box maintainers, not blocking use of the module.
+Prioritize session shutdown, delivery after quiet intervals and compatibility
+testing across upgrades. The [VPNRouter review](docs/vpnrouter-review.md)
+lists candidate changes and acceptance checks. Upstream inclusion remains an
+[open proposal](https://github.com/SagerNet/sing-box/issues/4534).
 
 ## Later
 

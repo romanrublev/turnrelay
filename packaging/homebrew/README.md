@@ -12,8 +12,13 @@ The tap repo lives at https://github.com/romanrublev/homebrew-turnrelay
 ```
 brew tap romanrublev/turnrelay
 brew install romanrublev/turnrelay/turnrelay      # macOS arm64: pours prebuilt binary
-sudo turnrelay install                            # sets up the launchd/systemd service + socket owner
+brew install romanrublev/turnrelay/turnrelay-tray # optional menu bar
+sudo turnrelay install                            # installs the privileged service
 ```
+
+Configure the [login user's profile](../../app/README.md#configure) before
+running `turnrelay up` or `turnrelay-tray`. After upgrading the formula, disconnect and
+[replace the service copy](../../app/README.md#install).
 
 Source build (other platforms, or latest main) needs the sandbox off because the
 build fetches Go modules:
@@ -53,5 +58,7 @@ gh release create vX.Y.Z /tmp/turnrelay-darwin-arm64.tar.gz --repo romanrublev/t
 - A formal Homebrew `bottle do` block (built with `brew bottle`) is an
   alternative to the release-asset approach; the release asset is simpler for a
   personal tap and portable across platforms.
-- The GUI tray (`tray/` module, cgo) can ship as a second formula built with
-  `cd tray && go build -o bin/turnrelay-tray .`; it is not included here yet.
+- The separate [tray formula](turnrelay-tray.rb) requires the CLI. Build the
+  tray from `tray/` with `go build -o ../bin/turnrelay-tray .`. Publish it as
+  `turnrelay-tray-darwin-arm64.tar.gz` and update its own checksum in the
+  tap when shipping a new tray binary.

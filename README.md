@@ -3,45 +3,40 @@
 [English](README.md) | [Русский](README.ru.md)
 
 
-Tunnel arbitrary UDP traffic through WebRTC TURN relays, disguised as call
-media, and route it with sing-box.
+TurnRelay is a Go transport for carrying datagrams over WebRTC TURN relays.
+Use it as a library, register it in a custom sing-box build or run the
+desktop client. You need a server you control and permission to use the relay.
 
-`turnrelay` is a Go library and CLI that opens a set of TURN allocations on a
-relay (VK Calls by default, or any relay you have credentials for), wraps
-each one to look like an encrypted WebRTC media stream, and presents them as
-a single UDP pipe. sing-box consumes it as a native `turnrelay` outbound and
-does the actual routing on top, so you get real domain/geosite/geoip rules
-over a transport that survives networks where only a few domestic services
-are reachable. It plugs into sing-box either behind a `wireguard` endpoint or,
-with the `turnrelay-server` exit mode, as a plain TCP+UDP outbound with no
-WireGuard at all.
+**Beta.** The current source targets sing-box **1.14.10**. The Homebrew
+binaries come from the [published release](https://github.com/romanrublev/turnrelay/releases/latest)
+and may lag this branch. See the [roadmap](ROADMAP.md).
 
-> **Status: beta.** The library, both CLIs (`turnrelay-udp`, `turnrelay-proxy`),
-> the VK Calls provider, the native sing-box `turnrelay` outbound (the
-> [`singbox/`](singbox/) module) and the `turnrelay-server` proxy-exit mode all
-> work end to end. WireGuard is optional: use the native outbound behind a
-> `wireguard` endpoint, or run `turnrelay-server` and drop WireGuard entirely.
-> See the [Roadmap](ROADMAP.md).
+| Goal | Start here |
+|---|---|
+| Run the system client on Apple Silicon | [Homebrew and menu bar](packaging/homebrew/README.md) · [profile and checks](app/README.md) |
+| Build the macOS or Linux client | [Application guide](app/README.md) |
+| Add routing to a Go application | [External sing-box outbound](singbox/README.md) · [working integration](app/internal/engine/engine.go) |
+| Set up the server and use a standalone CLI | [Server guide](docs/server-setup.md) and the bridge instructions below |
+| Work on the transport | [Protocol](docs/protocol.md) · [Tests](CONTRIBUTING.md) · [VPNRouter comparison](docs/vpnrouter-review.md) |
 
-> **For research and educational use.** Tunnelling traffic through a call
-> service is against its terms of use and can get the account that creates
-> the call link limited or banned. Use links from throwaway accounts, keep
-> the connection count modest, and understand the risk before you rely on
-> this.
+## Desktop client
 
-## Why
+On macOS Apple Silicon, install the published client and optional tray with Homebrew.
 
-Some networks (mobile carriers, corporate Wi-Fi, whole-country whitelists)
-only let a handful of domestic services through. Video-call services such as
-VK Calls have to keep working there, so their TURN relays sit inside the
-whitelist and cannot easily be blocked. Tunnelling through those relays,
-shaped to look like call media, rides along.
+```sh
+brew tap romanrublev/turnrelay
+brew install romanrublev/turnrelay/turnrelay
+brew install romanrublev/turnrelay/turnrelay-tray  # optional
+```
 
-Existing tools that do this are standalone VPN apps: they route by IP only,
-have no domain/geosite rules, and on iOS they collide with the one-VPN limit
-when you also run a routing client. `turnrelay` is built as a transport that
-a real routing engine (sing-box) consumes, so the routing engine keeps its
-rules and there is no VPN-over-VPN.
+The client uses a privileged service, a local profile and a VPS. Read the
+[installation and first-run checks](app/README.md) before starting it.
+The desktop profile currently uses VK. The library, outbound and UDP bridge
+also support a self-hosted TURN relay with static credentials.
+
+> **Service and account risk.** A call provider may restrict this use and
+> suspend accounts. Check the provider's rules first. For exit mode, verify
+> the server certificate fingerprint. See [SECURITY.md](SECURITY.md).
 
 ## How it works
 
@@ -54,13 +49,10 @@ your traffic ─▶ sing-box (routing rules)
                               TURN relay (whitelisted) ──▶ your VPS ──▶ internet
 ```
 
-- **turnrelay** opens N parallel TURN allocations to the relay over UDP. Their
-  bandwidth is cumulative. Each allocation is wrapped in an obfuscation layer
-  (DTLS-SRTP by default) so the relay's classifier sees WebRTC media.
-- **WireGuard** (sing-box's built-in userspace endpoint) runs over the pipe as
-  the L4 transport. It is *not* used for routing or as the obfuscation - just
-  to multiplex the allocations into one ordered stream.
-- **sing-box** applies your routing rules and decides what enters the tunnel.
+- **turnrelay** spreads datagrams across parallel TURN allocations. Network
+  conditions affect throughput, loss and arrival order.
+- **WireGuard** authenticates peers and encrypts the inner IP packets.
+- **sing-box** applies routing rules and selects the outbound.
 
 That is the WireGuard deployment. You can also skip the `turnrelay-udp` bridge
 and register the native `turnrelay` outbound directly in sing-box (the
@@ -77,7 +69,7 @@ Two deployments, same building blocks:
   another tunnel (VLESS, Hysteria2, ...) that leaves it, so the foreign tunnel
   rides over turnrelay.
 
-## Install
+## Install the standalone UDP bridge
 
 Requires Go 1.27+.
 
@@ -93,7 +85,7 @@ cd turnrelay
 make build        # produces bin/turnrelay-udp
 ```
 
-## Quick start
+## Run the UDP bridge with WireGuard
 
 You need a VPS (the exit) and, for the VK provider, a VK call link.
 
