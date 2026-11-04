@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"sync"
 
 	"github.com/romanrublev/turnrelay"
@@ -102,7 +103,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 }
 
 // dialHook wires the core library's socket dialer to sing-box's, so that every
-// socket the library opens (the VK API and the TURN relays) goes through
+// socket the library opens (the TURN relays) goes through
 // sing-box's dialer. This is what makes route.auto_detect_interface (and any
 // detour / bind_interface) apply to those sockets, so they bind to the physical
 // interface and bypass sing-box's own tun instead of looping back into it.
@@ -155,7 +156,7 @@ func (o *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if !o.exit {
 		return nil
 	}
-	pc, err := o.dialer.ListenPacket(ctx, M.Socksaddr{})
+	pc, err := o.dialer.ListenPacket(ctx, netip.AddrPort{})
 	if err != nil {
 		return err
 	}
@@ -240,7 +241,10 @@ func (o *Outbound) exitClient() (*exit.Client, error) {
 
 func (o *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	if !o.exit {
-		return o.dialer.DialContext(ctx, network, destination)
+		if !destination.IsIP() {
+			return nil, turnrelay.ErrPeer
+		}
+		return o.dialer.DialContext(ctx, network, destination.AddrPort())
 	}
 	c, err := o.exitClient()
 	if err != nil {
@@ -284,7 +288,10 @@ func (u *udpConn) Read(p []byte) (int, error) {
 
 func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	if !o.exit {
-		return o.dialer.ListenPacket(ctx, destination)
+		if destination.IsFqdn() {
+			return nil, turnrelay.ErrPeer
+		}
+		return o.dialer.ListenPacket(ctx, destination.AddrPort())
 	}
 	c, err := o.exitClient()
 	if err != nil {

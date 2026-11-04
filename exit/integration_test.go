@@ -83,7 +83,7 @@ func stack(t *testing.T, serverPassword, clientPassword string, allowPrivate boo
 	if err := d.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	pc, err := d.ListenPacket(ctx, M.Socksaddr{})
+	pc, err := d.ListenPacket(ctx, netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}

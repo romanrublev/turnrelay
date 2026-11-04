@@ -2,3 +2,7 @@
 bin
 .superpowers
 .DS_Store
+tray
+app
+.idea
+.security-review.md

@@ -2,6 +2,7 @@ package singbox_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -113,7 +114,7 @@ func TestRegisterAndDialThroughOutbound(t *testing.T) {
 	// Datagram round trip through the outbound.
 	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	c, err := ob.DialContext(dialCtx, "udp", M.ParseSocksaddr("203.0.113.5:56004"))
+	c, err := ob.DialContext(dialCtx, "udp", M.SocksaddrFromNetIP(serverAP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +172,12 @@ func TestExitModeThroughRegistry(t *testing.T) {
 	ts := turntest.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	cert, err := obfs.GenerateServerCert()
+	if err != nil {
+		t.Fatal(err)
+	}
 	inst, err := exit.Listen(ctx, exit.ListenConfig{
-		Address: "127.0.0.1:0", Mode: obfs.ModeSRTP, Password: "pw",
+		Address: "127.0.0.1:0", Cert: &cert, Mode: obfs.ModeSRTP, Password: "pw",
 		Server: exit.ServerOptions{AllowPrivate: true},
 	})
 	if err != nil {
@@ -185,7 +190,7 @@ func TestExitModeThroughRegistry(t *testing.T) {
 	turnrelaybox.RegisterOutbound(registry)
 	options := turnrelaybox.TurnrelayOutboundOptions{
 		ServerOptions: option.ServerOptions{Server: serverAP.Addr().String(), ServerPort: serverAP.Port()},
-		ServerType:    "exit", Password: "pw",
+		ServerType:    "exit", Password: "pw", ServerFingerprint: hex.EncodeToString(obfs.CertFingerprint(cert)),
 		Provider: "static", TURNServer: ts.Addr(), TURNUsername: ts.Username, TURNPassword: ts.Password,
 		Connections: 3, Mode: "srtp",
 	}

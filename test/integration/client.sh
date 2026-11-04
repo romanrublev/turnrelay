@@ -6,11 +6,9 @@ set -uo pipefail
 
 LOG=/tmp/turnrelay-udp.log
 WANT=ok-through-relay
-CONNS=${CONNS:-4}
+export CONNS=${CONNS:-4} TURN=${TURN:-172.28.0.10:3478} SERVER=${SERVER:-172.28.0.20:56004}
 
-turnrelay-udp -listen 127.0.0.1:9000 -provider static \
-  -turn "${TURN:-172.28.0.10:3478}" -turn-user user -turn-pass pass \
-  -server "${SERVER:-172.28.0.20:56004}" -n "$CONNS" -mode srtp -stats 5s >"$LOG" 2>&1 &
+turnrelay-udp >"$LOG" 2>&1 &
 RELAY_PID=$!
 
 fail() {
@@ -24,13 +22,11 @@ fail() {
 }
 
 for i in $(seq 1 60); do
-  up=$(grep -c 'up via' "$LOG" 2>/dev/null || true)
-  if [ "${up:-0}" -ge "$CONNS" ]; then break; fi
-  kill -0 "$RELAY_PID" 2>/dev/null || fail "turnrelay-udp exited early"
+  if grep -q 'fixture ready' "$LOG"; then break; fi
+  kill -0 "$RELAY_PID" 2>/dev/null || fail "fixture exited early"
   sleep 1
 done
-[ "${up:-0}" -ge "$CONNS" ] || fail "only $up of $CONNS workers came up within 60s"
-echo "turnrelay-udp: $up workers up"
+grep -q 'fixture ready' "$LOG" || fail "workers did not become ready"
 
 wg-quick up /etc/wireguard/wg0.conf || fail "wg-quick up failed"
 

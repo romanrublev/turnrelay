@@ -6,18 +6,15 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"strings"
+	"strconv"
 	"sync"
 	"time"
-
-	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/romanrublev/turnrelay/credpool"
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs"
 	"github.com/romanrublev/turnrelay/provider"
 	"github.com/romanrublev/turnrelay/provider/static"
-	"github.com/romanrublev/turnrelay/provider/vk"
 )
 
 type Mode = obfs.Mode
@@ -31,33 +28,19 @@ const (
 	MaxConnections     = 60
 )
 
-type CaptchaPolicy string
+const ProviderStatic = "static"
 
-const (
-	// CaptchaAuto solves VK's proof-of-work captcha in place and only
-	// reports a captcha when that fails (default).
-	CaptchaAuto CaptchaPolicy = "auto"
-	// CaptchaFail never attempts a solve: the pool cools down and the
-	// captcha is surfaced through Stats and the log.
-	CaptchaFail CaptchaPolicy = "fail"
-	// CaptchaWait is CaptchaFail today; kept so configs stay valid once a
-	// callback for graphical clients exists.
-	CaptchaWait CaptchaPolicy = "wait"
-)
-
-var ErrTCPUnsupported = errors.New("turnrelay: only udp is supported; put a wireguard endpoint on top")
-
-const (
-	ProviderVK     = "vk"
-	ProviderStatic = "static"
+var (
+	ErrTCPUnsupported = errors.New("turnrelay: fixed peer transport requires UDP")
+	ErrPeer           = errors.New("turnrelay: destination does not match the configured peer")
+	ErrInUse          = errors.New("turnrelay: session already has a reader")
 )
 
 type Config struct {
-	Provider     string   // "vk" (default) | "static"
-	CallLinks    []string // vk
-	TURNServer   string   // static: relay host:port; vk: optional override
-	TURNUsername string   // static
-	TURNPassword string   // static
+	Provider     string // empty or "static". Use Fetcher for a custom credential source.
+	TURNServer   string // relay host:port
+	TURNUsername string // static
+	TURNPassword string // static
 	Server       netip.AddrPort
 	Connections  int
 	Mode         Mode
@@ -69,16 +52,11 @@ type Config struct {
 	// legacy unauthenticated DTLS. See obfs.Options.ServerFingerprint.
 	ServerFingerprint []byte
 	TURNUDP           *bool // nil means true
-	Captcha           CaptchaPolicy
 	Logf              func(string, ...any)
-	// DialContext, when set, opens every socket the library makes: the
-	// UDP (or TCP) socket of each worker towards the TURN relay, and for
-	// provider vk the TCP connections to the VK API. nil uses the net
-	// package (and, for the VK API, a resolver that bypasses system DNS).
-	// A sing-box outbound passes its own dialer here so detour and
-	// bind_interface apply. See relay.Options.DialContext for the contract.
+	// DialContext opens connected sockets to the TURN relay.
 	DialContext func(ctx context.Context, network, address string) (net.Conn, error)
-	// test hook: replaces the provider entirely
+	// Fetcher supplies authorized credentials for each source ID instead of static credentials.
+	Sources []string
 	Fetcher provider.Fetcher
 }
 
@@ -90,81 +68,65 @@ type Stats struct {
 }
 
 type Dialer struct {
-	cfg   Config
-	links []string
-	creds *credpool.Pool
-	pool  *mux.Pool
-	peer  *net.UDPAddr
+	workers int
+	creds   *credpool.Pool
+	pool    *mux.Pool
+	peer    *net.UDPAddr
 
-	mismatchOnce sync.Once
+	mu                     sync.Mutex
+	started, closed, inUse bool
+	stop                   func() bool
 }
 
 func New(cfg Config) (*Dialer, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	if cfg.Provider == "" {
-		cfg.Provider = ProviderVK
+	if cfg.Provider != "" && cfg.Provider != ProviderStatic {
+		return nil, fmt.Errorf("turnrelay: unsupported provider %q", cfg.Provider)
 	}
-	var (
-		links    []string
-		fetcher  = cfg.Fetcher
-		override string
-	)
-	switch cfg.Captcha {
-	case "":
-		cfg.Captcha = CaptchaAuto
-	case CaptchaAuto, CaptchaFail, CaptchaWait:
-	default:
-		return nil, fmt.Errorf("turnrelay: captcha policy must be %q, %q or %q, got %q", CaptchaAuto, CaptchaFail, CaptchaWait, cfg.Captcha)
-	}
-	switch cfg.Provider {
-	case ProviderVK:
-		if len(cfg.CallLinks) == 0 {
-			return nil, errors.New("turnrelay: provider vk needs at least one call link")
+	links := append([]string(nil), cfg.Sources...)
+	fetcher := cfg.Fetcher
+	if fetcher == nil {
+		if len(links) != 0 || cfg.TURNUsername == "" || cfg.TURNPassword == "" {
+			return nil, errors.New("turnrelay: provide static TURN credentials or a Fetcher")
 		}
-		for _, l := range cfg.CallLinks {
-			h, err := vk.ParseCallLink(l)
-			if err != nil {
-				return nil, fmt.Errorf("turnrelay: %w", err)
-			}
-			links = append(links, h)
-		}
-		override = cfg.TURNServer
-		if fetcher == nil {
-			client, err := vk.NewClientWithDialer(cfg.DialContext)
-			if err != nil {
-				return nil, err
-			}
-			client.Logf = cfg.Logf
-			client.AutoCaptcha = cfg.Captcha == CaptchaAuto
-			fetcher = client.Fetch
-		}
-	case ProviderStatic:
-		if cfg.TURNServer == "" || cfg.TURNUsername == "" || cfg.TURNPassword == "" {
-			return nil, errors.New("turnrelay: provider static needs turn server, username and password")
+		host, port, err := net.SplitHostPort(cfg.TURNServer)
+		n, parseErr := strconv.ParseUint(port, 10, 16)
+		if err != nil || host == "" || parseErr != nil || n == 0 {
+			return nil, errors.New("turnrelay: expected TURN host and nonzero port")
 		}
 		links = []string{"static"}
-		if fetcher == nil {
-			fetcher = static.New(cfg.TURNServer, cfg.TURNUsername, cfg.TURNPassword)
+		fetcher = static.New(cfg.TURNServer, cfg.TURNUsername, cfg.TURNPassword)
+	} else {
+		if cfg.TURNServer != "" || cfg.TURNUsername != "" || cfg.TURNPassword != "" || cfg.Provider != "" {
+			return nil, errors.New("turnrelay: cannot mix static credentials and Fetcher")
 		}
-	default:
-		return nil, fmt.Errorf("turnrelay: unknown provider %q", cfg.Provider)
+		if len(links) == 0 {
+			links = []string{"default"}
+		}
+		for _, id := range links {
+			if id == "" {
+				return nil, errors.New("turnrelay: empty credential source")
+			}
+		}
 	}
-	if !cfg.Server.IsValid() || cfg.Server.Port() == 0 {
+	if len(cfg.ServerFingerprint) != 0 && len(cfg.ServerFingerprint) != 32 {
+		return nil, errors.New("turnrelay: expected SHA-256 certificate fingerprint")
+	}
+	cfg.ServerFingerprint = append([]byte(nil), cfg.ServerFingerprint...)
+	cfg.WrapKey = append([]byte(nil), cfg.WrapKey...)
+	if !cfg.Server.IsValid() || cfg.Server.Port() == 0 || cfg.Server.Addr().IsUnspecified() || cfg.Server.Addr().IsMulticast() {
 		return nil, errors.New("turnrelay: server address is required")
 	}
 	if cfg.Connections == 0 {
 		cfg.Connections = DefaultConnections
 	}
 	if cfg.Connections < 1 || cfg.Connections > MaxConnections {
-		return nil, fmt.Errorf("turnrelay: connections must be 1..%d (about 18 per VK credential/participant)", MaxConnections)
+		return nil, fmt.Errorf("turnrelay: connections must be 1..%d", MaxConnections)
 	}
 	if cfg.Mode == "" {
 		cfg.Mode = ModeSRTP
-	}
-	if cfg.Mode == ModeDTLS {
-		cfg.Logf("turnrelay: mode dtls is deprecated: VK relays shape it to a few KB/s")
 	}
 	wrapper, err := obfs.New(cfg.Mode, obfs.Options{Password: cfg.Password, WrapKey: cfg.WrapKey, ServerFingerprint: cfg.ServerFingerprint})
 	if err != nil {
@@ -174,18 +136,31 @@ func New(cfg Config) (*Dialer, error) {
 	if cfg.TURNUDP != nil {
 		udp = *cfg.TURNUDP
 	}
-	d := &Dialer{cfg: cfg, links: links, peer: net.UDPAddrFromAddrPort(cfg.Server)}
+	d := &Dialer{workers: cfg.Connections, peer: net.UDPAddrFromAddrPort(cfg.Server)}
 	d.creds = credpool.New(fetcher, credpool.Options{Links: links, Logf: cfg.Logf, TTL: 8 * time.Hour, Margin: 30 * time.Minute})
 	d.pool = mux.New(mux.Options{
 		Workers: cfg.Connections, Peer: d.peer, Wrapper: wrapper, Creds: d.creds,
-		TURNUDP: udp, TURNOverride: override, Logf: cfg.Logf, DialContext: cfg.DialContext,
+		TURNUDP: udp, Logf: cfg.Logf, DialContext: cfg.DialContext,
 		Password: cfg.Password,
 	})
 	return d, nil
 }
 
 func (d *Dialer) Start(ctx context.Context) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return net.ErrClosed
+	}
+	if d.started {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	d.pool.Start(ctx)
+	d.started = true
+	d.stop = context.AfterFunc(ctx, func() { _ = d.Close() })
 	return nil
 }
 
@@ -195,36 +170,103 @@ func (d *Dialer) Start(ctx context.Context) error {
 // pool waits for its zombie timeout to notice minutes later; with it the
 // sessions are rebuilt in seconds. Safe to call often - a handover already in
 // flight is not repeated.
-func (d *Dialer) Handover(reason string) { d.pool.Handover(reason) }
+func (d *Dialer) Handover(reason string) {
+	d.mu.Lock()
+	active := d.started && !d.closed
+	d.mu.Unlock()
+	if active {
+		d.pool.Handover(reason)
+	}
+}
 
 func (d *Dialer) Close() error {
+	d.mu.Lock()
+	d.closed = true
+	if d.stop != nil {
+		d.stop()
+	}
+	d.mu.Unlock()
 	d.pool.Close()
 	return nil
 }
 
-func (d *Dialer) ServerAddr() *net.UDPAddr { return d.peer }
+func (d *Dialer) ServerAddr() *net.UDPAddr { return net.UDPAddrFromAddrPort(d.peer.AddrPort()) }
 
-func (d *Dialer) WaitReady(ctx context.Context, n int) error { return d.pool.WaitReady(ctx, n) }
+func (d *Dialer) WaitReady(ctx context.Context, n int) error {
+	if n < 1 || n > d.workers {
+		return errors.New("turnrelay: invalid ready count")
+	}
+	return d.pool.WaitReady(ctx, n)
+}
 
-func (d *Dialer) DialContext(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
-	if !strings.HasPrefix(network, "udp") {
+// DialContext acquires the only active view of this fixed-peer datagram session.
+// Closing the view releases it. Queued packets belong to the session, so use a
+// separate Dialer for each independent conversation.
+func (d *Dialer) DialContext(ctx context.Context, network string, dest netip.AddrPort) (net.Conn, error) {
+	if network != "udp" && network != "udp4" && network != "udp6" {
 		return nil, ErrTCPUnsupported
 	}
-	if dest.IsValid() && dest.AddrPort() != d.cfg.Server {
-		d.mismatchOnce.Do(func() {
-			d.cfg.Logf("turnrelay: dial to %s ignored, datagrams always go to %s", dest, d.cfg.Server)
-		})
+	if (network == "udp4" && !d.peer.AddrPort().Addr().Is4()) || (network == "udp6" && !d.peer.AddrPort().Addr().Is6()) {
+		return nil, ErrPeer
 	}
+	return d.acquire(ctx, dest)
+}
+
+func (d *Dialer) acquire(ctx context.Context, dest netip.AddrPort) (*datagramConn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if dest != (netip.AddrPort{}) && dest != d.peer.AddrPort() {
+		return nil, ErrPeer
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil, net.ErrClosed
+	}
+	if !d.started {
+		return nil, errors.New("turnrelay: call Start first")
+	}
+	if d.inUse {
+		return nil, ErrInUse
+	}
+	d.inUse = true
 	return newDatagramConn(d), nil
 }
 
-func (d *Dialer) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
-	return &packetConn{datagramConn: newDatagramConn(d)}, nil
+// ListenPacket accepts the configured peer or a zero address. WriteTo must name the peer.
+func (d *Dialer) ListenPacket(ctx context.Context, dest netip.AddrPort) (net.PacketConn, error) {
+	c, err := d.acquire(ctx, dest)
+	if err != nil {
+		return nil, err
+	}
+	return &packetConn{datagramConn: c}, nil
+}
+
+// OpenPacket starts an independent session and waits for one active worker.
+// Canceling ctx or closing the returned pipe releases the entire pool.
+func OpenPacket(ctx context.Context, cfg Config) (net.PacketConn, error) {
+	d, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err = d.Start(ctx); err == nil {
+		err = d.WaitReady(ctx, 1)
+	}
+	if err == nil {
+		var c *datagramConn
+		c, err = d.acquire(ctx, cfg.Server)
+		if err == nil {
+			return &packetConn{datagramConn: c, owned: true}, nil
+		}
+	}
+	_ = d.Close()
+	return nil, err
 }
 
 func (d *Dialer) Stats() Stats {
 	ps, cs := d.pool.Stats(), d.creds.Stats()
-	st := Stats{Workers: d.cfg.Connections, Active: ps.Active, Connecting: ps.Connecting, Restarts: ps.Restarts,
+	st := Stats{Workers: d.workers, Active: ps.Active, Connecting: ps.Connecting, Restarts: ps.Restarts,
 		CredSlots: cs.Slots, CaptchaUntil: cs.CaptchaUntil, LastError: ps.LastError}
 	if st.LastError == "" {
 		st.LastError = cs.LastError

@@ -8,127 +8,135 @@ import (
 	"time"
 )
 
-// datagramConn is one consumer of the shared pipe. Several may exist (the
-// WireGuard bind re-dials after errors); all read from the same downlink.
+// Changing a deadline wakes operations using its previous generation. They
+// retry against the new generation, unless the original I/O already succeeded.
+type operation struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (op *operation) reset(t time.Time) {
+	if op.cancel != nil {
+		op.cancel()
+	}
+	if t.IsZero() {
+		op.ctx, op.cancel = context.WithCancel(context.Background())
+	} else {
+		op.ctx, op.cancel = context.WithDeadline(context.Background(), t)
+	}
+}
+
 type datagramConn struct {
-	d      *Dialer
-	mu     sync.Mutex
-	rctx   context.Context
-	rstop  context.CancelFunc
-	wctx   context.Context // canceled by Close: releases a Write parked on a full uplink queue
-	wstop  context.CancelFunc
-	closed chan struct{}
-	once   sync.Once
+	d           *Dialer
+	mu          sync.Mutex
+	read, write operation
+	closed      bool
 }
 
 func newDatagramConn(d *Dialer) *datagramConn {
-	c := &datagramConn{d: d, closed: make(chan struct{})}
-	c.rctx, c.rstop = context.WithCancel(context.Background())
-	c.wctx, c.wstop = context.WithCancel(context.Background())
+	c := &datagramConn{d: d}
+	c.read.reset(time.Time{})
+	c.write.reset(time.Time{})
 	return c
 }
 
-func (c *datagramConn) readCtx() context.Context {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.rctx
+func (c *datagramConn) do(op *operation, fn func(context.Context) (int, error)) (int, error) {
+	for {
+		c.mu.Lock()
+		closed, ctx := c.closed, op.ctx
+		c.mu.Unlock()
+		if closed {
+			return 0, net.ErrClosed
+		}
+		// Only reset and Close can cancel an operation. Expiry is distinct.
+		if ctx.Err() == context.DeadlineExceeded {
+			return 0, os.ErrDeadlineExceeded
+		}
+		n, err := fn(ctx)
+		switch err {
+		case context.Canceled:
+			continue
+		case context.DeadlineExceeded:
+			return 0, os.ErrDeadlineExceeded
+		default:
+			return n, err
+		}
+	}
 }
 
 func (c *datagramConn) Read(b []byte) (int, error) {
-	select {
-	case <-c.closed:
-		return 0, net.ErrClosed
-	default:
-	}
-	ctx := c.readCtx()
-	pkt, err := c.d.pool.Read(ctx)
-	if err != nil {
-		select {
-		case <-c.closed:
-			return 0, net.ErrClosed
-		default:
-		}
-		if ctx.Err() != nil {
-			return 0, os.ErrDeadlineExceeded
-		}
-		return 0, err
-	}
-	return copy(b, pkt), nil
+	return c.do(&c.read, func(ctx context.Context) (int, error) {
+		p, err := c.d.pool.Read(ctx)
+		return copy(b, p), err
+	})
 }
 
 func (c *datagramConn) Write(b []byte) (int, error) {
-	select {
-	case <-c.closed:
-		return 0, net.ErrClosed
-	default:
-	}
-	if err := c.d.pool.Write(c.wctx, b); err != nil {
-		select {
-		case <-c.closed:
-			return 0, net.ErrClosed
-		default:
+	return c.do(&c.write, func(ctx context.Context) (int, error) {
+		if err := c.d.pool.Write(ctx, b); err != nil {
+			return 0, err
 		}
-		return 0, err
-	}
-	return len(b), nil
-}
-
-// Close wakes every Read and Write parked on this conn: Reads through the
-// read context, a Write blocked on a full uplink queue through the write
-// context. Both then return net.ErrClosed. Datagrams already queued stay
-// queued; the pool, not the conn, owns them.
-func (c *datagramConn) Close() error {
-	c.once.Do(func() {
-		close(c.closed)
-		c.wstop()
-		c.mu.Lock()
-		c.rstop()
-		c.mu.Unlock()
+		return len(b), nil
 	})
-	return nil
 }
 
-func (c *datagramConn) LocalAddr() net.Addr  { return &net.UDPAddr{IP: net.IPv4zero} }
-func (c *datagramConn) RemoteAddr() net.Addr { return c.d.peer }
-
-func (c *datagramConn) SetDeadline(t time.Time) error    { return c.SetReadDeadline(t) }
-func (c *datagramConn) SetWriteDeadline(time.Time) error { return nil }
-
-// SetReadDeadline cancels any in-flight Read's context before installing the
-// new one, regardless of what t is: a currently-parked Read always wakes up
-// with os.ErrDeadlineExceeded, even when t is the zero time (which otherwise
-// just means "no deadline" going forward) or a deadline far in the future.
-// pion and wireguard-go rely on exactly this to interrupt a blocked Read by
-// calling SetReadDeadline(time.Now()) or SetReadDeadline(time.Time{}) from
-// another goroutine; a version that only interrupted on an already-past
-// deadline would leave those callers blocked.
-//
-// After Close, SetReadDeadline is a no-op that returns net.ErrClosed instead
-// of installing a new context: Close only cancels the context that exists at
-// the moment it runs, so a context created afterwards would never be
-// canceled and its deadline timer would leak.
-func (c *datagramConn) SetReadDeadline(t time.Time) error {
+func (c *datagramConn) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	select {
-	case <-c.closed:
-		return net.ErrClosed
-	default:
-	}
-	c.rstop()
-	if t.IsZero() {
-		c.rctx, c.rstop = context.WithCancel(context.Background())
-	} else {
-		c.rctx, c.rstop = context.WithDeadline(context.Background(), t)
+	if !c.closed {
+		c.closed = true
+		c.read.cancel()
+		c.write.cancel()
+		c.d.mu.Lock()
+		c.d.inUse = false
+		c.d.mu.Unlock()
 	}
 	return nil
 }
 
-type packetConn struct{ *datagramConn }
-
-func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
-	n, err := p.Read(b)
-	return n, p.d.peer, err
+func (c *datagramConn) LocalAddr() net.Addr                { return &net.UDPAddr{IP: net.IPv4zero} }
+func (c *datagramConn) RemoteAddr() net.Addr               { return c.d.ServerAddr() }
+func (c *datagramConn) SetDeadline(t time.Time) error      { return c.deadline(t, true, true) }
+func (c *datagramConn) SetReadDeadline(t time.Time) error  { return c.deadline(t, true, false) }
+func (c *datagramConn) SetWriteDeadline(t time.Time) error { return c.deadline(t, false, true) }
+func (c *datagramConn) deadline(t time.Time, r, w bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return net.ErrClosed
+	}
+	if r {
+		c.read.reset(t)
+	}
+	if w {
+		c.write.reset(t)
+	}
+	return nil
 }
 
-func (p *packetConn) WriteTo(b []byte, _ net.Addr) (int, error) { return p.Write(b) }
+type packetConn struct {
+	*datagramConn
+	owned bool
+}
+
+func (p *packetConn) Close() error {
+	_ = p.datagramConn.Close()
+	if p.owned {
+		return p.d.Close()
+	}
+	return nil
+}
+func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	n, err := p.Read(b)
+	if err != nil {
+		return 0, nil, err
+	}
+	return n, p.RemoteAddr(), nil
+}
+func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	a, ok := addr.(*net.UDPAddr)
+	if !ok || a == nil || a.Port < 1 || a.Port > 65535 || !a.IP.Equal(p.d.peer.IP) || a.Port != p.d.peer.Port || a.Zone != p.d.peer.Zone {
+		return 0, ErrPeer
+	}
+	return p.Write(b)
+}

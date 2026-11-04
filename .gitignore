@@ -10,3 +10,7 @@ cache.db
 /.idea/
 /.security-review.md
 /docs/superpowers/
+# Local artifacts left by 0.x checkouts.
+/app/bin/
+/tray/bin/
+/tray/tray

@@ -3,8 +3,7 @@
 `make integration` (from the repo root) proves that `turnrelay-udp` talks to
 the unmodified upstream `anton48/vk-turn-proxy` server (branch
 `add-server-srtp-layer`) through a TURN relay, and that a real WireGuard
-tunnel runs over the result. Nothing touches VK: the client uses
-`-provider static` with coturn credentials.
+tunnel runs over the result. Nothing touches VK: the internal test host uses static coturn credentials.
 
 It is a manual docker test, not part of `go test`. It needs Docker with
 Compose v2+ and takes about a minute (the first build clones and compiles the
@@ -32,8 +31,8 @@ Path of a packet from the client:
 
 `client.sh` (the container entrypoint):
 
-1. starts `turnrelay-udp -listen 127.0.0.1:9000 -provider static -turn 172.28.0.10:3478 -turn-user user -turn-pass pass -server 172.28.0.20:56004 -n 4 -mode srtp` in the background, logging to a file;
-2. waits up to 60 s for four `mux: worker N up via ...` lines;
+1. starts the private test fixture in `internal/host` on loopback with the Compose network settings;
+2. waits for all workers via `WaitReady`;
 3. `wg-quick up` on `wg/client.conf` (Endpoint `127.0.0.1:9000`, MTU 1280, AllowedIPs `172.28.0.40/32`, PersistentKeepalive 5);
 4. `curl -s --max-time 15 http://172.28.0.40:5678` and compares the body to `ok-through-relay`.
 
