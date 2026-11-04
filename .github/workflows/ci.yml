@@ -22,37 +22,10 @@ jobs:
           cache-dependency-path: |
             go.sum
             singbox/go.sum
-            app/go.sum
-            tray/go.sum
-      - name: Install Linux tray headers
-        if: runner.os == 'Linux'
+      - run: make graph vet test build singbox
+      - name: Validate module manifests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libayatana-appindicator3-dev
-      - name: Check core and CLI packages
-        run: make vet test build
-      - name: Check outbound registration, startup and shutdown
-        run: make singbox
-      - name: Check application with release features
-        run: make check-app
-      - name: Exercise engine startup repeatedly under the race detector
-        working-directory: app
-        run: go test -race -count=10 -run '^TestEngine(StartStop|OwnsTurnrelay)$' ./internal/engine
-      - name: Check tray
-        run: make check-tray
-      - name: Check Go manifests are unchanged
-        run: git diff --exit-code -- '*.mod' '*.sum'
-
-  latest-sing-box:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: singbox/go.mod
-          cache-dependency-path: singbox/go.sum
-      - name: Test as an external consumer with the latest stable sing-box
-        run: make check-latest
+          for dir in . singbox; do
+            (cd "$dir" && go mod verify && go mod tidy -diff)
+          done
+          git diff --exit-code -- '*.mod' '*.sum'

@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	M "github.com/sagernet/sing/common/metadata"
-
 	"github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs/obfstest"
@@ -54,13 +52,13 @@ func newDialer(t *testing.T) *turnrelay.Dialer {
 	ts := turntest.Start(t)
 	vps := echoVPS(t)
 	d, err := turnrelay.New(turnrelay.Config{
-		CallLinks:   []string{"https://vk.ru/call/join/TESTLINK1234"},
+		Sources:     []string{"fixture"},
 		Server:      netip.MustParseAddrPort(vps.Addr().String()),
 		Connections: 3,
 		Mode:        turnrelay.ModeSRTP,
 		Logf:        t.Logf,
 		Fetcher: func(context.Context, string) (provider.Credential, error) {
-			return provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}, Link: "TESTLINK1234"}, nil
+			return provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}, Link: "fixture"}, nil
 		},
 	})
 	if err != nil {
@@ -81,7 +79,7 @@ func TestDialContextUDPRoundTrip(t *testing.T) {
 	if err := d.WaitReady(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	c, err := d.DialContext(ctx, "udp", M.ParseSocksaddr("203.0.113.5:56004"))
+	c, err := d.DialContext(ctx, "udp", d.ServerAddr().AddrPort())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +96,7 @@ func TestDialContextUDPRoundTrip(t *testing.T) {
 			t.Fatalf("i=%d n=%d err=%v", i, n, err)
 		}
 	}
-	if _, err := d.DialContext(ctx, "tcp", M.ParseSocksaddr("1.1.1.1:443")); err != turnrelay.ErrTCPUnsupported {
+	if _, err := d.DialContext(ctx, "tcp", netip.MustParseAddrPort("1.1.1.1:443")); err != turnrelay.ErrTCPUnsupported {
 		t.Fatalf("tcp: %v", err)
 	}
 	st := d.Stats()
@@ -114,12 +112,12 @@ func TestListenPacket(t *testing.T) {
 	if err := d.WaitReady(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	pc, err := d.ListenPacket(ctx, M.Socksaddr{Addr: netip.IPv4Unspecified()})
+	pc, err := d.ListenPacket(ctx, netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pc.Close()
-	if _, err := pc.WriteTo([]byte("x"), &net.UDPAddr{IP: net.IPv4(203, 0, 113, 5), Port: 56004}); err != nil {
+	if _, err := pc.WriteTo([]byte("x"), d.ServerAddr()); err != nil {
 		t.Fatal(err)
 	}
 	buf := make([]byte, 16)
@@ -134,17 +132,17 @@ func TestListenPacket(t *testing.T) {
 }
 
 func TestConfigValidation(t *testing.T) {
-	base := turnrelay.Config{CallLinks: []string{"https://vk.ru/call/join/TESTLINK1234"}, Server: netip.MustParseAddrPort("203.0.113.5:56004")}
+	base := turnrelay.Config{TURNServer: "127.0.0.1:3478", TURNUsername: "u", TURNPassword: "p", Server: netip.MustParseAddrPort("203.0.113.5:56004")}
 	cases := map[string]func(*turnrelay.Config){
-		"no links":       func(c *turnrelay.Config) { c.CallLinks = nil },
-		"bad link":       func(c *turnrelay.Config) { c.CallLinks = []string{"x"} },
-		"bad provider":   func(c *turnrelay.Config) { c.Provider = "yandex" },
-		"static no user": func(c *turnrelay.Config) { c.Provider = "static"; c.TURNServer = "1.2.3.4:3478" },
-		"no server":      func(c *turnrelay.Config) { c.Server = netip.AddrPort{} },
-		"too many":       func(c *turnrelay.Config) { c.Connections = 61 },
-		"wrap no key":    func(c *turnrelay.Config) { c.Mode = turnrelay.ModeWrap },
-		"bad mode":       func(c *turnrelay.Config) { c.Mode = "plain" },
-		"bad captcha":    func(c *turnrelay.Config) { c.Captcha = "solve" },
+		"bad relay":       func(c *turnrelay.Config) { c.TURNServer = ":0" },
+		"bad fingerprint": func(c *turnrelay.Config) { c.ServerFingerprint = []byte{1} },
+		"unspecified":     func(c *turnrelay.Config) { c.Server = netip.MustParseAddrPort("0.0.0.0:123") },
+		"bad provider":    func(c *turnrelay.Config) { c.Provider = "yandex" },
+		"static no user":  func(c *turnrelay.Config) { c.TURNUsername = "" },
+		"no server":       func(c *turnrelay.Config) { c.Server = netip.AddrPort{} },
+		"too many":        func(c *turnrelay.Config) { c.Connections = 61 },
+		"wrap no key":     func(c *turnrelay.Config) { c.Mode = turnrelay.ModeWrap },
+		"bad mode":        func(c *turnrelay.Config) { c.Mode = "plain" },
 	}
 	for name, mutate := range cases {
 		c := base
@@ -155,13 +153,6 @@ func TestConfigValidation(t *testing.T) {
 	}
 	if _, err := turnrelay.New(base); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
-	}
-	for _, pol := range []turnrelay.CaptchaPolicy{turnrelay.CaptchaAuto, turnrelay.CaptchaFail, turnrelay.CaptchaWait} {
-		c := base
-		c.Captcha = pol
-		if _, err := turnrelay.New(c); err != nil {
-			t.Fatalf("captcha policy %q rejected: %v", pol, err)
-		}
 	}
 	st := turnrelay.Config{Provider: "static", TURNServer: "1.2.3.4:3478", TURNUsername: "u", TURNPassword: "p", Server: base.Server}
 	if _, err := turnrelay.New(st); err != nil {
@@ -176,7 +167,7 @@ func TestReadDeadlineInterrupts(t *testing.T) {
 	if err := d.WaitReady(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	c, err := d.DialContext(ctx, "udp", M.ParseSocksaddr("203.0.113.5:56004"))
+	c, err := d.DialContext(ctx, "udp", d.ServerAddr().AddrPort())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,9 +202,6 @@ func TestReadDeadlineInterrupts(t *testing.T) {
 	}
 
 	interrupt(time.Now())
-	interrupt(time.Time{})               // zero deadline: still interrupts a parked Read
-	interrupt(time.Now().Add(time.Hour)) // far-future deadline: still interrupts a parked Read
-
 	// After clearing the deadline, a Read blocks normally and returns a
 	// datagram once one arrives.
 	if err := c.SetReadDeadline(time.Time{}); err != nil {
@@ -237,7 +225,7 @@ func TestConnAfterClose(t *testing.T) {
 	if err := d.WaitReady(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	c, err := d.DialContext(ctx, "udp", M.ParseSocksaddr("203.0.113.5:56004"))
+	c, err := d.DialContext(ctx, "udp", d.ServerAddr().AddrPort())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,32 +246,31 @@ func TestConnAfterClose(t *testing.T) {
 	}
 }
 
-func TestTwoConnsShareDownlink(t *testing.T) {
+func TestExclusiveReader(t *testing.T) {
 	d := newDialer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := d.WaitReady(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	c1, err := d.DialContext(ctx, "udp", M.ParseSocksaddr("203.0.113.5:56004"))
+	c1, err := d.DialContext(ctx, "udp", d.ServerAddr().AddrPort())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c1.Close()
-	c2, err := d.DialContext(ctx, "udp", M.ParseSocksaddr("203.0.113.5:56004"))
+	if _, err := d.ListenPacket(ctx, netip.AddrPort{}); !errors.Is(err, turnrelay.ErrInUse) {
+		t.Fatalf("concurrent reader: %v", err)
+	}
+	if err := c1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := d.ListenPacket(ctx, netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c2.Close()
-
-	if _, err := c1.Write([]byte("shared")); err != nil {
-		t.Fatal(err)
-	}
-	buf := make([]byte, 16)
-	_ = c2.SetReadDeadline(time.Now().Add(5 * time.Second))
-	n, err := c2.Read(buf)
-	if err != nil || string(buf[:n]) != "shared" {
-		t.Fatalf("n=%d err=%v", n, err)
+	if _, err = c2.WriteTo([]byte{1}, &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1234}); !errors.Is(err, turnrelay.ErrPeer) {
+		t.Fatalf("wrong destination: %v", err)
 	}
 }
 
@@ -293,7 +280,7 @@ func TestTwoConnsShareDownlink(t *testing.T) {
 func newStalledDialer(t *testing.T) *turnrelay.Dialer {
 	t.Helper()
 	d, err := turnrelay.New(turnrelay.Config{
-		CallLinks:   []string{"https://vk.ru/call/join/TESTLINK1234"},
+		Sources:     []string{"fixture"},
 		Server:      netip.MustParseAddrPort("127.0.0.1:56004"),
 		Connections: 1,
 		Fetcher: func(ctx context.Context, _ string) (provider.Credential, error) {
@@ -317,7 +304,7 @@ func newStalledDialer(t *testing.T) *turnrelay.Dialer {
 // Write that outlived the conn would leak a goroutine per re-dial.
 func TestWriteReleasedByConnClose(t *testing.T) {
 	d := newStalledDialer(t)
-	c, err := d.DialContext(context.Background(), "udp", M.ParseSocksaddr("127.0.0.1:56004"))
+	c, err := d.DialContext(context.Background(), "udp", netip.MustParseAddrPort("127.0.0.1:56004"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +353,7 @@ func TestWriteReleasedByConnClose(t *testing.T) {
 func TestWriteAfterDialerClose(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		d := newStalledDialer(t)
-		c, err := d.DialContext(context.Background(), "udp", M.ParseSocksaddr("127.0.0.1:56004"))
+		c, err := d.DialContext(context.Background(), "udp", netip.MustParseAddrPort("127.0.0.1:56004"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -391,7 +378,7 @@ func TestDialContextHookReachesRelay(t *testing.T) {
 	var mu sync.Mutex
 	var dialed []string
 	d, err := turnrelay.New(turnrelay.Config{
-		CallLinks:   []string{"https://vk.ru/call/join/TESTLINK1234"},
+		Sources:     []string{"fixture"},
 		Server:      netip.MustParseAddrPort(vps.Addr().String()),
 		Connections: 2,
 		Logf:        t.Logf,
@@ -403,7 +390,7 @@ func TestDialContextHookReachesRelay(t *testing.T) {
 			return nd.DialContext(ctx, network, address)
 		},
 		Fetcher: func(context.Context, string) (provider.Credential, error) {
-			return provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}, Link: "TESTLINK1234"}, nil
+			return provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}, Link: "fixture"}, nil
 		},
 	})
 	if err != nil {
@@ -429,7 +416,7 @@ func TestDialContextHookReachesRelay(t *testing.T) {
 			t.Fatalf("DialContext call %q, want %q", g, "udp "+ts.Addr())
 		}
 	}
-	c, err := d.DialContext(ctx, "udp", M.ParseSocksaddr(vps.Addr().String()))
+	c, err := d.DialContext(ctx, "udp", netip.MustParseAddrPort(vps.Addr().String()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,5 +429,105 @@ func TestDialContextHookReachesRelay(t *testing.T) {
 	n, err := c.Read(buf)
 	if err != nil || string(buf[:n]) != "via-hook" {
 		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
+
+func TestSessionDeadlines(t *testing.T) {
+	d := newStalledDialer(t)
+	c, err := d.DialContext(t.Context(), "udp", d.ServerAddr().AddrPort())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for i := 0; i < mux.DefaultUplinkQueue; i++ {
+		if _, err := c.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 2)
+	go func() { _, err := c.Read(make([]byte, 1)); done <- err }()
+	go func() { _, err := c.Write([]byte{2}); done <- err }()
+	for _, deadline := range []time.Time{time.Now().Add(time.Hour), {}, time.Now().Add(time.Minute)} {
+		if err := c.SetDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("premature deadline after reset: %v", err)
+		case <-time.After(15 * time.Millisecond):
+		}
+	}
+	if err := c.SetDeadline(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case err := <-done:
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("expected deadline, got %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("deadline did not wake blocked operation")
+		}
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetWriteDeadline(time.Time{}); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("write deadline on closed connection: %v", err)
+	}
+}
+
+func TestSessionLifetime(t *testing.T) {
+	for range 100 {
+		d, err := turnrelay.New(turnrelay.Config{Server: netip.MustParseAddrPort("127.0.0.1:1111"), Connections: 1, Fetcher: func(ctx context.Context, _ string) (provider.Credential, error) {
+			<-ctx.Done()
+			return provider.Credential{}, ctx.Err()
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		if err := d.Start(ctx); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if err := d.Start(ctx); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		pc, err := d.ListenPacket(ctx, netip.AddrPort{})
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		cancel()
+		if err = pc.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = pc.ReadFrom(make([]byte, 8)); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("cancel: %v", err)
+		}
+		pc.Close()
+		d.Close()
+		if err = d.Start(t.Context()); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("reopened closed dialer: %v", err)
+		}
+	}
+}
+
+func TestOpenPacketCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err := turnrelay.OpenPacket(ctx, turnrelay.Config{
+		Server: netip.MustParseAddrPort("127.0.0.1:1111"), Connections: 1,
+		Fetcher: func(ctx context.Context, _ string) (provider.Credential, error) {
+			cancel()
+			<-ctx.Done()
+			return provider.Credential{}, ctx.Err()
+		},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("setup: %v", err)
 	}
 }

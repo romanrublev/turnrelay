@@ -20,7 +20,7 @@ const (
 
 // TurnrelayOutboundOptions is the JSON schema of a `"type": "turnrelay"`
 // outbound. It embeds sing-box's dialer options (so `detour` and
-// `bind_interface` apply to the sockets towards the VK API and the relay) and
+// `bind_interface` apply to the sockets towards the TURN relay) and
 // server options (`server` / `server_port`, the VPS running the relay-side
 // server).
 type TurnrelayOutboundOptions struct {
@@ -52,12 +52,12 @@ type TurnrelayOutboundOptions struct {
 // server address (which must be a literal IP) and leaves defaulting and the
 // remaining validation to turnrelay.New, so the two never drift.
 func (o *TurnrelayOutboundOptions) toConfig() (turnrelay.Config, error) {
-	links := make([]string, 0, len(o.CallLinks)+1)
-	if o.CallLink != "" {
-		links = append(links, o.CallLink)
+	if o.CallLink != "" || len(o.CallLinks) != 0 || o.Captcha != "" || (o.Provider != "" && o.Provider != "static") {
+		return turnrelay.Config{}, fmt.Errorf("turnrelay: this profile needs the 0.x provider. Use authorized static TURN credentials for v1")
 	}
-	links = append(links, o.CallLinks...)
-
+	if o.ServerType == ServerTypeExit && o.ServerFingerprint == "" {
+		return turnrelay.Config{}, fmt.Errorf("turnrelay: exit requires server_fingerprint")
+	}
 	var server netip.AddrPort
 	if o.Server != "" || o.ServerPort != 0 {
 		addr, err := netip.ParseAddr(o.Server)
@@ -71,14 +71,14 @@ func (o *TurnrelayOutboundOptions) toConfig() (turnrelay.Config, error) {
 	if o.ServerFingerprint != "" {
 		b, err := hex.DecodeString(strings.TrimSpace(o.ServerFingerprint))
 		if err != nil || len(b) != 32 {
-			return turnrelay.Config{}, fmt.Errorf("turnrelay: server_fingerprint must be 64 hex chars (SHA-256): %w", err)
+			return turnrelay.Config{}, fmt.Errorf("turnrelay: server_fingerprint must be 64 hex chars (SHA-256)")
 		}
 		fp = b
 	}
 
 	return turnrelay.Config{
-		Provider:          o.Provider,
-		CallLinks:         links,
+		Provider: o.Provider,
+
 		TURNServer:        o.TURNServer,
 		TURNUsername:      o.TURNUsername,
 		TURNPassword:      o.TURNPassword,
@@ -88,6 +88,5 @@ func (o *TurnrelayOutboundOptions) toConfig() (turnrelay.Config, error) {
 		Password:          o.Password,
 		ServerFingerprint: fp,
 		TURNUDP:           o.UDP,
-		Captcha:           turnrelay.CaptchaPolicy(o.Captcha),
 	}, nil
 }
