@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pion/transport/v4/deadline"
+	"github.com/pion/transport/v5/deadline"
 )
 
 // fecConn wraps the KCP-side pipe PacketConn with adaptive block FEC. KCP runs

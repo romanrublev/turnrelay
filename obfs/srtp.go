@@ -20,7 +20,7 @@ import (
 	"github.com/pion/dtls/v3"
 	"github.com/pion/rtp"
 	"github.com/pion/srtp/v3"
-	"github.com/pion/transport/v4/deadline"
+	"github.com/pion/transport/v5/deadline"
 )
 
 const (
@@ -144,7 +144,7 @@ func (d *demux) Close() {
 // writes go straight to the peer.
 func (d *demux) dtlsSide() net.PacketConn { return &demuxSide{d: d, dl: deadline.New()} }
 
-// demuxSide's deadline uses github.com/pion/transport/v4/deadline instead of
+// demuxSide's deadline uses github.com/pion/transport/v5/deadline instead of
 // a home-grown timer+channel: a naive "snapshot the channel, then select on
 // it" implementation is racy against a concurrent SetReadDeadline, because
 // SetReadDeadline would allocate a *new* channel and close that one, leaving
