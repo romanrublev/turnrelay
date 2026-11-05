@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pion/transport/v4/deadline"
+	"github.com/pion/transport/v5/deadline"
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/xtaci/kcp-go/v5"
 	"github.com/xtaci/smux"

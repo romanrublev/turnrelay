@@ -11,7 +11,7 @@ import (
 
 	"github.com/pion/dtls/v3"
 	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
-	"github.com/pion/transport/v4/deadline"
+	"github.com/pion/transport/v5/deadline"
 )
 
 // Listener is the server side of one obfuscation mode: it accepts obfuscated
@@ -409,7 +409,7 @@ func acceptSRTPSession(ctx context.Context, raw net.PacketConn, src net.Addr, op
 // to the shared socket at src. It is deliberately not shared with obfs since
 // NewSRTPServerConn already covers the post-handshake data path.
 //
-// The deadline uses github.com/pion/transport/v4/deadline rather than a
+// The deadline uses github.com/pion/transport/v5/deadline rather than a
 // snapshot-a-channel-then-select timer: see obfs.demuxSide's doc comment for
 // why a naive version is racy against a concurrent SetReadDeadline and would
 // leave pion/dtls unable to cancel a blocked handshake read.
