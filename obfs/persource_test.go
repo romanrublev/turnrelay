@@ -37,7 +37,7 @@ func TestPerSourceCreatesOnceAndReaps(t *testing.T) {
 	go ps.reap(ctx)
 
 	creates := 0
-	mk := func([]byte) (func([]byte), bool) {
+	mk := func([]byte, func()) (func([]byte), bool) {
 		creates++
 		return func([]byte) {}, true
 	}
@@ -69,7 +69,7 @@ func TestPerSourceDispatchNeverBlocks(t *testing.T) {
 	ps := newPerSource(time.Minute)
 	full := make(chan []byte, 1)
 	full <- []byte("x") // pre-filled so trySend always drops
-	mk := func([]byte) (func([]byte), bool) {
+	mk := func([]byte, func()) (func([]byte), bool) {
 		return func(p []byte) { trySend(full, p) }, true
 	}
 	done := make(chan struct{})
@@ -92,7 +92,7 @@ func TestPerSourceDispatchNeverBlocks(t *testing.T) {
 func TestPerSourceRejectsWhenNewEntryDeclines(t *testing.T) {
 	ps := newPerSource(time.Minute)
 	calls := 0
-	mk := func(pkt []byte) (func([]byte), bool) {
+	mk := func(pkt []byte, release func()) (func([]byte), bool) {
 		calls++
 		return nil, false // decline: not a session-starting packet
 	}
@@ -103,5 +103,43 @@ func TestPerSourceRejectsWhenNewEntryDeclines(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("newEntry called %d times, want 2 (retried each packet, never cached)", calls)
+	}
+}
+
+func TestSourceReleaseDoesNotDeleteSuccessor(t *testing.T) {
+	ps := newPerSource(time.Minute)
+	var releases []func()
+	mk := func(_ []byte, release func()) (func([]byte), bool) {
+		releases = append(releases, release)
+		return func([]byte) {}, true
+	}
+	ps.dispatch(time.Now(), "peer", mk, []byte{1})
+	releases[0]()
+	ps.dispatch(time.Now(), "peer", mk, []byte{2})
+	releases[0]()
+	ps.dispatch(time.Now(), "peer", mk, []byte{3})
+	if len(releases) != 2 {
+		t.Fatalf("created %d sessions", len(releases))
+	}
+	releases[1]()
+	if ps.len() != 0 {
+		t.Fatal("closed source retained")
+	}
+}
+func TestListenerCloseWakesAccept(t *testing.T) {
+	l, err := Listen(ModeSRTP, "127.0.0.1:0", ListenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := l.Accept(t.Context()); done <- err }()
+	l.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("accepted after close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked accept")
 	}
 }
