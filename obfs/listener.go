@@ -21,6 +21,7 @@ import (
 type Listener struct {
 	addr  net.Addr
 	conns chan net.Conn
+	done  <-chan struct{}
 	close func()
 	once  sync.Once
 }
@@ -43,6 +44,8 @@ func (l *Listener) Addr() net.Addr { return l.addr }
 
 func (l *Listener) Accept(ctx context.Context) (net.Conn, error) {
 	select {
+	case <-l.done:
+		return nil, net.ErrClosed
 	case c := <-l.conns:
 		return c, nil
 	case <-ctx.Done():
@@ -105,8 +108,9 @@ func listenDTLS(address string, cert tls.Certificate) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Listener{addr: ln.Addr(), conns: make(chan net.Conn, 64)}
+	l := &Listener{addr: ln.Addr(), conns: make(chan net.Conn)}
 	ctx, cancel := context.WithCancel(context.Background())
+	l.done = ctx.Done()
 	l.close = func() { cancel(); _ = ln.Close() }
 	go func() {
 		for {
@@ -142,8 +146,9 @@ func listenWrap(address string, cert tls.Certificate, key []byte, video bool) (*
 	if err != nil {
 		return nil, err
 	}
-	l := &Listener{addr: raw.LocalAddr(), conns: make(chan net.Conn, 64)}
+	l := &Listener{addr: raw.LocalAddr(), conns: make(chan net.Conn)}
 	ctx, cancel := context.WithCancel(context.Background())
+	l.done = ctx.Done()
 	l.close = func() { cancel(); _ = raw.Close() }
 	go serveWrap(ctx, raw, cert, key, video, l.conns)
 	return l, nil
@@ -171,18 +176,18 @@ func serveWrap(ctx context.Context, raw net.PacketConn, cert tls.Certificate, ke
 
 		src := addr
 		srcKey := addr.String()
-		ps.dispatch(time.Now(), srcKey, func(_ []byte) (func([]byte), bool) {
+		ps.dispatch(time.Now(), srcKey, func(_ []byte, release func()) (func([]byte), bool) {
 			ch := make(chan []byte, 64)
-			go acceptWrapSession(ctx, raw, src, cert, key, video, ch, out, ps, srcKey)
+			go acceptWrapSession(ctx, raw, src, cert, key, video, ch, out, release)
 			return func(p []byte) { trySend(ch, p) }, true
 		}, pkt)
 	}
 }
 
-func acceptWrapSession(ctx context.Context, raw net.PacketConn, src net.Addr, cert tls.Certificate, key []byte, video bool, pkts chan []byte, out chan<- net.Conn, ps *perSource, srcKey string) {
+func acceptWrapSession(ctx context.Context, raw net.PacketConn, src net.Addr, cert tls.Certificate, key []byte, video bool, pkts chan []byte, out chan<- net.Conn, release func()) {
 	codec, err := NewWrapCodec(key, video)
 	if err != nil {
-		ps.remove(srcKey)
+		release()
 		return
 	}
 	// side delivers this source's raw packets (still WRAP-enveloped) and writes
@@ -192,20 +197,21 @@ func acceptWrapSession(ctx context.Context, raw net.PacketConn, src net.Addr, ce
 	pc := NewWrapPacketConn(side, codec)
 	dc, err := dtls.ServerWithOptions(pc, src, serverOptions(cert)...)
 	if err != nil {
-		ps.remove(srcKey)
+		release()
 		return
 	}
 	hctx, cancel := context.WithTimeout(ctx, dtlsHandshakeTimeout)
 	defer cancel()
 	if err := dc.HandshakeContext(hctx); err != nil {
 		_ = dc.Close()
-		ps.remove(srcKey)
+		release()
 		return
 	}
 	select {
-	case out <- dc:
+	case out <- &sourceConn{Conn: dc, release: release}:
 	case <-ctx.Done():
 		_ = dc.Close()
+		release()
 	}
 }
 
@@ -218,8 +224,9 @@ func listenSRTP(address string, cert tls.Certificate) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Listener{addr: raw.LocalAddr(), conns: make(chan net.Conn, 64)}
+	l := &Listener{addr: raw.LocalAddr(), conns: make(chan net.Conn)}
 	ctx, cancel := context.WithCancel(context.Background())
+	l.done = ctx.Done()
 	l.close = func() { cancel(); _ = raw.Close() }
 	opts := append(serverOptions(cert), dtls.WithSRTPProtectionProfiles(dtls.SRTP_AES128_CM_HMAC_SHA1_80))
 	go serveSRTP(ctx, raw, opts, l.conns)
@@ -272,16 +279,24 @@ func newPerSource(ttl time.Duration) *perSource {
 // source (via newEntry) on first sight. newEntry returns (deliver, ok); ok
 // false means the source could not be set up, and the packet is dropped. The
 // delivery closure runs outside the lock and must not block.
-func (p *perSource) dispatch(now time.Time, key string, newEntry func(pkt []byte) (func([]byte), bool), pkt []byte) {
+func (p *perSource) dispatch(now time.Time, key string, newEntry func(pkt []byte, release func()) (func([]byte), bool), pkt []byte) {
 	p.mu.Lock()
 	e, ok := p.sessions[key]
 	if !ok {
-		deliver, valid := newEntry(pkt)
+		e = &srcEntry{}
+		// A slow close must not remove a newer owner after an idle timeout.
+		deliver, valid := newEntry(pkt, func() {
+			p.mu.Lock()
+			if p.sessions[key] == e {
+				delete(p.sessions, key)
+			}
+			p.mu.Unlock()
+		})
 		if !valid {
 			p.mu.Unlock()
 			return
 		}
-		e = &srcEntry{deliver: deliver}
+		e.deliver = deliver
 		p.sessions[key] = e
 	}
 	e.lastSeen = now
@@ -290,13 +305,17 @@ func (p *perSource) dispatch(now time.Time, key string, newEntry func(pkt []byte
 	deliver(pkt)
 }
 
-// remove drops a source entry, freeing its delivery channels. A handshake that
-// fails calls this so a dead session's buffers are released at once rather than
-// lingering until the reaper's TTL.
-func (p *perSource) remove(key string) {
-	p.mu.Lock()
-	delete(p.sessions, key)
-	p.mu.Unlock()
+// sourceConn releases its exact demux entry on normal shutdown as well
+// as handshake failure. The underlying socket is shared by other peers.
+type sourceConn struct {
+	net.Conn
+	release func()
+	once    sync.Once
+}
+
+func (c *sourceConn) Close() error {
+	defer c.once.Do(c.release)
+	return c.Conn.Close()
 }
 
 // reap drops sources with no packet for ttl until ctx ends.
@@ -356,7 +375,7 @@ func serveSRTP(ctx context.Context, raw net.PacketConn, opts []dtls.ServerOption
 
 		src := addr
 		key := addr.String()
-		ps.dispatch(time.Now(), key, func(first []byte) (func([]byte), bool) {
+		ps.dispatch(time.Now(), key, func(first []byte, release func()) (func([]byte), bool) {
 			// Only a DTLS ClientHello starts a session. A packet whose first
 			// byte is not in the DTLS content-type range (a scan, a stray
 			// datagram, a spoofed probe) must not spin up a handshake goroutine
@@ -365,7 +384,7 @@ func serveSRTP(ctx context.Context, raw net.PacketConn, opts []dtls.ServerOption
 				return nil, false
 			}
 			sess := &srtpSession{dtlsCh: make(chan []byte, 64), rtpCh: make(chan []byte, 2048)}
-			go acceptSRTPSession(ctx, raw, src, opts, sess, out, ps, key)
+			go acceptSRTPSession(ctx, raw, src, opts, sess, out, release)
 			return func(p []byte) {
 				switch {
 				case isDTLSByte(p[0]):
@@ -378,29 +397,31 @@ func serveSRTP(ctx context.Context, raw net.PacketConn, opts []dtls.ServerOption
 	}
 }
 
-func acceptSRTPSession(ctx context.Context, raw net.PacketConn, src net.Addr, opts []dtls.ServerOption, sess *srtpSession, out chan<- net.Conn, ps *perSource, key string) {
+func acceptSRTPSession(ctx context.Context, raw net.PacketConn, src net.Addr, opts []dtls.ServerOption, sess *srtpSession, out chan<- net.Conn, release func()) {
 	side := &sessionConn{ctx: ctx, raw: raw, src: src, dtlsCh: sess.dtlsCh, dl: deadline.New()}
 	dc, err := dtls.ServerWithOptions(side, src, opts...)
 	if err != nil {
-		ps.remove(key)
+		release()
 		return
 	}
 	hctx, cancel := context.WithTimeout(ctx, dtlsHandshakeTimeout)
 	defer cancel()
 	if err := dc.HandshakeContext(hctx); err != nil {
 		_ = dc.Close()
-		ps.remove(key)
+		release()
 		return
 	}
 	c, err := NewSRTPServerConn(raw, src, dc, sess.rtpCh)
 	if err != nil {
 		_ = dc.Close()
-		ps.remove(key)
+		release()
 		return
 	}
 	select {
-	case out <- c:
+	case out <- &sourceConn{Conn: c, release: release}:
 	case <-ctx.Done():
+		_ = c.Close()
+		release()
 	}
 }
 

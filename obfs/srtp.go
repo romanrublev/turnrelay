@@ -62,7 +62,7 @@ type demux struct {
 	raw    net.PacketConn
 	peer   net.Addr
 	dtlsCh chan []byte
-	rtpCh  chan []byte
+	rtpCh  <-chan []byte
 	done   chan struct{}
 	once   sync.Once
 	// ownsRaw is false for a demux built over a socket shared by other
@@ -72,8 +72,9 @@ type demux struct {
 }
 
 func newDemux(raw net.PacketConn, peer net.Addr) *demux {
-	d := &demux{raw: raw, peer: peer, dtlsCh: make(chan []byte, 64), rtpCh: make(chan []byte, 2048), done: make(chan struct{}), ownsRaw: true}
-	go d.loop()
+	rtp := make(chan []byte, 2048)
+	d := &demux{raw: raw, peer: peer, dtlsCh: make(chan []byte, 64), rtpCh: rtp, done: make(chan struct{}), ownsRaw: true}
+	go d.loop(rtp)
 	return d
 }
 
@@ -81,11 +82,11 @@ func newDemux(raw net.PacketConn, peer net.Addr) *demux {
 // (by a shared listener loop keyed on source address) instead of by loop.
 // Used by obfstest's per-source server sessions; loop is never started, and
 // Close never touches raw since it is shared with other sessions.
-func newDemuxFromChannels(raw net.PacketConn, peer net.Addr, dtlsCh, rtpCh chan []byte) *demux {
+func newDemuxFromChannels(raw net.PacketConn, peer net.Addr, dtlsCh chan []byte, rtpCh <-chan []byte) *demux {
 	return &demux{raw: raw, peer: peer, dtlsCh: dtlsCh, rtpCh: rtpCh, done: make(chan struct{})}
 }
 
-func (d *demux) loop() {
+func (d *demux) loop(rtp chan []byte) {
 	buf := make([]byte, maxDatagram)
 	for {
 		n, _, err := d.raw.ReadFrom(buf)
@@ -118,7 +119,7 @@ func (d *demux) loop() {
 		case isDTLSByte(pkt[0]):
 			ch = d.dtlsCh
 		case isRTPByte(pkt[0]):
-			ch = d.rtpCh
+			ch = rtp
 		default:
 			continue
 		}
@@ -231,7 +232,10 @@ func newSRTPConn(d *demux, dc *dtls.Conn, isClient bool) (*srtpConn, error) {
 func (c *srtpConn) Read(b []byte) (int, error) {
 	for {
 		select {
-		case pkt := <-c.d.rtpCh:
+		case pkt, ok := <-c.d.rtpCh:
+			if !ok {
+				return 0, net.ErrClosed
+			}
 			plain, err := c.dec.DecryptRTP(nil, pkt, nil)
 			if err != nil {
 				continue
@@ -301,30 +305,8 @@ func (c *srtpConn) SetWriteDeadline(time.Time) error { return nil }
 // off the shared socket. isClient is false so ExtractSessionKeysFromDTLS
 // derives the server's read/write directions.
 //
-// rtpCh arrives receive-only (the caller keeps the send side to feed it from
-// its dispatch loop), but demux.rtpCh must stay bidirectional so the client
-// path's own loop can send into it; a forwarding goroutine bridges the two
-// so srtpConn.Read can keep reading via c.d.rtpCh unchanged. The returned
-// conn's Close never closes raw (see demux.ownsRaw): the socket is shared by
-// every other session on the server.
+// The session reads directly from the listener queue. Closing this
+// connection leaves the shared socket and all other sessions intact.
 func NewSRTPServerConn(raw net.PacketConn, src net.Addr, dc *dtls.Conn, rtpCh <-chan []byte) (net.Conn, error) {
-	d := newDemuxFromChannels(raw, src, nil, make(chan []byte))
-	go func() {
-		for {
-			select {
-			case pkt, ok := <-rtpCh:
-				if !ok {
-					return
-				}
-				select {
-				case d.rtpCh <- pkt:
-				case <-d.done:
-					return
-				}
-			case <-d.done:
-				return
-			}
-		}
-	}()
-	return newSRTPConn(d, dc, false)
+	return newSRTPConn(newDemuxFromChannels(raw, src, nil, rtpCh), dc, false)
 }
