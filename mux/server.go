@@ -73,19 +73,28 @@ type Server struct {
 	up       chan serverPacket
 	mu       sync.Mutex
 	sessions map[SessionAddr]*serverSession
-	closed   chan struct{}
+	lifetime context.Context
+	stop     context.CancelFunc
+	handlers sync.WaitGroup
 	once     sync.Once
 }
 
 func NewServer(o ServerOptions) *Server {
 	o.defaults()
-	s := &Server{o: o, up: make(chan serverPacket, o.UplinkQueue), sessions: map[SessionAddr]*serverSession{}, closed: make(chan struct{})}
-	go s.reap()
+	s := &Server{o: o, up: make(chan serverPacket, o.UplinkQueue), sessions: map[SessionAddr]*serverSession{}}
+	s.lifetime, s.stop = context.WithCancel(context.Background())
+	s.handlers.Go(s.reap)
 	return s
 }
 
 func (s *Server) Close() error {
-	s.once.Do(func() { close(s.closed) })
+	s.once.Do(func() {
+		// Serialize shutdown with admission. No new handler may call Add once Wait begins.
+		s.mu.Lock()
+		s.stop()
+		s.mu.Unlock()
+		s.handlers.Wait()
+	})
 	return nil
 }
 
@@ -123,7 +132,7 @@ func (s *Server) reap() {
 	defer t.Stop()
 	for {
 		select {
-		case <-s.closed:
+		case <-s.lifetime.Done():
 			return
 		case now := <-t.C:
 			s.mu.Lock()
@@ -142,7 +151,23 @@ func (s *Server) reap() {
 // hello, then an auth frame, then relays payload up and stripes downlink
 // datagrams from the session queue, echoing probes.
 func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
+	s.mu.Lock()
+	if s.lifetime.Err() != nil {
+		s.mu.Unlock()
+		_ = conn.Close()
+		return net.ErrClosed
+	}
+	s.handlers.Add(1)
+	s.mu.Unlock()
+	defer s.handlers.Done()
 	defer conn.Close()
+	// Own the connection from the first byte, even before authentication.
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	detach := context.AfterFunc(s.lifetime, cancel)
+	defer detach()
+	interrupt := context.AfterFunc(wctx, func() { _ = conn.Close() })
+	defer interrupt()
 	buf := make([]byte, 65535)
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	n, err := conn.Read(buf)
@@ -166,15 +191,6 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 
 	sess := s.join(SessionAddr(session))
 	defer s.leave(sess)
-	wctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	// The uplink/downlink goroutines below only notice wctx.Done() at their
-	// channel selects, not while blocked inside conn.Read/conn.Write. Force
-	// those syscalls to return on cancel by yanking the conn's deadline, or
-	// a goroutine parked in I/O would never reach errCh and Handle would
-	// block forever, leaking the conn and both goroutines.
-	stop := context.AfterFunc(wctx, func() { _ = conn.SetDeadline(time.Now()) })
-	defer stop()
 	errCh := make(chan error, 2)
 
 	// downlink: steal from the session queue
@@ -208,9 +224,7 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 			}
 			if IsControl(rbuf[:n]) {
 				if _, ok := ParseProbe(rbuf[:n]); ok {
-					echo := make([]byte, n)
-					copy(echo, rbuf[:n])
-					_, _ = conn.Write(echo)
+					_, _ = conn.Write(rbuf[:n])
 				}
 				continue
 			}
@@ -227,6 +241,7 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 
 	err = <-errCh
 	cancel()
+	<-errCh // join both I/O owners before leaving the session
 	return err
 }
 
@@ -254,7 +269,7 @@ func (p *serverPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	select {
 	case pkt := <-p.s.up:
 		return copy(b, pkt.b), pkt.addr, nil
-	case <-p.s.closed:
+	case <-p.s.lifetime.Done():
 		return 0, nil, net.ErrClosed
 	case <-p.dl.Done():
 		return 0, nil, os.ErrDeadlineExceeded
@@ -274,7 +289,7 @@ func (p *serverPacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	copy(pkt, b)
 	select {
 	case sess.down <- pkt:
-	case <-p.s.closed:
+	case <-p.s.lifetime.Done():
 		return 0, net.ErrClosed
 	default:
 		// full: datagram semantics, drop

@@ -264,3 +264,36 @@ func TestServerHandleReturnsOnContextCancel(t *testing.T) {
 		t.Fatal("Handle did not return within 2s of context cancel")
 	}
 }
+
+func TestServerShutdownDuringAdmission(t *testing.T) {
+	for _, stage := range []int{0, 1, 2} {
+		s := mux.NewServer(mux.ServerOptions{Password: "pw"})
+		client, server := net.Pipe()
+		done := make(chan error, 1)
+		go func() { done <- s.Handle(t.Context(), server) }()
+		var id [16]byte
+		for _, frame := range [][]byte{mux.EncodeHello(id), mux.EncodeAuth(mux.AuthTag("pw", id))}[:stage] {
+			if _, err := client.Write(frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		closed := make(chan struct{})
+		go func() { s.Close(); close(closed) }()
+		select {
+		case <-closed:
+		case <-time.After(time.Second):
+			t.Fatalf("hung at stage %d", stage)
+		}
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatalf("handler left running at stage %d", stage)
+		}
+		client.Close()
+		a, b := net.Pipe()
+		if err := s.Handle(t.Context(), a); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("admission after close: %v", err)
+		}
+		b.Close()
+	}
+}
