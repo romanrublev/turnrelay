@@ -40,6 +40,7 @@ type fecConn struct {
 	deliv chan fecDelivered
 	done  chan struct{}
 	once  sync.Once
+	wg    sync.WaitGroup
 	rdl   *deadline.Deadline
 }
 
@@ -85,8 +86,8 @@ func newFECConnFlush(inner net.PacketConn, lossFn func() float64, flush time.Dur
 		done:     make(chan struct{}),
 		rdl:      deadline.New(),
 	}
-	go c.readLoop()
-	go c.flushLoop()
+	c.wg.Go(c.readLoop)
+	c.wg.Go(c.flushLoop)
 	return c
 }
 
@@ -103,6 +104,12 @@ func (c *fecConn) parity() int {
 func (c *fecConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	key := addr.String()
 	c.mu.Lock()
+	select {
+	case <-c.done:
+		c.mu.Unlock()
+		return 0, net.ErrClosed
+	default:
+	}
 	sb := c.send[key]
 	if sb == nil {
 		sb = &fecSendBlock{id: c.nextB, firstAt: time.Now()}
@@ -213,7 +220,7 @@ func (c *fecConn) readLoop() {
 	for {
 		n, addr, err := c.inner.ReadFrom(buf)
 		if err != nil {
-			c.Close()
+			c.shutdown()
 			return
 		}
 		frame := make([]byte, n)
@@ -244,11 +251,16 @@ func (c *fecConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	}
 }
 
-func (c *fecConn) Close() error {
+func (c *fecConn) shutdown() {
 	c.once.Do(func() {
 		close(c.done)
 		_ = c.inner.Close()
 	})
+}
+
+func (c *fecConn) Close() error {
+	c.shutdown()
+	c.wg.Wait()
 	return nil
 }
 

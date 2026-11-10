@@ -155,3 +155,46 @@ func TestAssociationIDsExhausted(t *testing.T) {
 	}
 	conn.Close()
 }
+
+func TestClientKCPReplacementKeepsUDP(t *testing.T) {
+	c := newClient(t, startServer(t, ServerOptions{AllowPrivate: true}))
+	udp, err := c.ListenPacket(t.Context(), M.Socksaddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	tcpDest, udpDest := M.SocksaddrFromNet(tcpEcho(t)), udpEcho(t)
+	for round := range 3 {
+		msg := []byte{byte(round)}
+		if _, err := udp.WriteTo(msg, udpDest); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 1)
+		udp.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if n, _, err := udp.ReadFrom(buf); err != nil || n != 1 || buf[0] != msg[0] {
+			t.Fatalf("round %d UDP echo: n=%d data=%v err=%v", round, n, buf, err)
+		}
+		conn, err := c.DialContext(t.Context(), "tcp", tcpDest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(2 * time.Second))
+		if _, err := conn.Write(msg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(conn, buf); err != nil || buf[0] != msg[0] {
+			t.Fatalf("round %d TCP echo: %v err=%v", round, buf, err)
+		}
+		conn.Close()
+		retired := c.kcpPipe
+		c.sess.Close()
+		select {
+		case <-retired.done:
+		default:
+			t.Fatal("KCP session left its FEC reader active")
+		}
+		if _, err := retired.WriteTo(msg, c.server); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("retired pipe accepted data: %v", err)
+		}
+	}
+}
