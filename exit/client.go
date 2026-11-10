@@ -37,9 +37,10 @@ type Client struct {
 	reorder *reorderBuffer // per-flow receive reordering for UDP
 	o       ClientOptions
 
-	mu   sync.Mutex
-	ks   *kcp.UDPSession
-	sess *smux.Session
+	mu      sync.Mutex
+	ks      *kcp.UDPSession
+	kcpPipe *fecConn
+	sess    *smux.Session
 
 	amu    sync.Mutex
 	assocs map[uint16]*clientAssoc
@@ -47,6 +48,7 @@ type Client struct {
 
 	closed chan struct{}
 	once   sync.Once
+	wg     sync.WaitGroup
 }
 
 func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
@@ -60,7 +62,7 @@ func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
 	c.useq = newFlowSequencer()
 	c.reorder = newReorderBuffer(defaultReleaseAfter)
 	c.next = uint16(rand.Uint32())
-	go c.udpLoop()
+	c.wg.Go(c.udpLoop)
 	return c
 }
 
@@ -70,6 +72,8 @@ func (c *Client) Close() error {
 		close(c.closed)
 		clear(c.assocs)
 		c.amu.Unlock()
+		// Interrupt any blocked pipe writes before waiting on KCP senders.
+		_ = c.demux.Close()
 		c.mu.Lock()
 		if c.sess != nil {
 			_ = c.sess.Close()
@@ -77,12 +81,12 @@ func (c *Client) Close() error {
 		if c.ks != nil {
 			_ = c.ks.Close()
 		}
-		c.ks, c.sess = nil, nil
+		c.ks, c.sess, c.kcpPipe = nil, nil, nil
 		c.mu.Unlock()
 		if c.udpPipe != nil {
 			_ = c.udpPipe.Close()
 		}
-		_ = c.demux.Close()
+		c.wg.Wait()
 	})
 	return nil
 }
@@ -107,9 +111,15 @@ func (c *Client) session() (*smux.Session, error) {
 		c.ks, c.sess = nil, nil
 	}
 	// Adaptive block FEC wraps the pipe; kcp-go's own FEC is off (0,0).
-	pipe := newFECConn(c.demux.KCP(), c.demux.LossRate)
-	ks, err := kcp.NewConn3(rand.Uint32(), c.server, nil, 0, 0, pipe)
+	pipe := newFECConn(c.demux.kcpReader(), c.demux.LossRate)
+	if c.kcpPipe != nil {
+		// The server still deduplicates blocks by peer across reconnects.
+		// ks.Close above joined the previous FEC and KCP senders.
+		pipe.nextB = c.kcpPipe.nextB
+	}
+	ks, err := kcp.NewConn4(rand.Uint32(), c.server, nil, 0, 0, true, pipe)
 	if err != nil {
+		_ = pipe.Close()
 		return nil, err
 	}
 	tuneKCP(ks)
@@ -118,7 +128,7 @@ func (c *Client) session() (*smux.Session, error) {
 		_ = ks.Close()
 		return nil, err
 	}
-	c.ks, c.sess = ks, sess
+	c.ks, c.sess, c.kcpPipe = ks, sess, pipe
 	c.o.Logf("exit: session established")
 	return sess, nil
 }

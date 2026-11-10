@@ -21,6 +21,7 @@ type Demux struct {
 	udp     *sideConn
 	done    chan struct{}
 	once    sync.Once
+	wg      sync.WaitGroup
 	sendSeq atomic.Uint32  // per-datagram sequence for KCP-side frames we send
 	est     *lossEstimator // loss estimate from the KCP-side sequence we receive
 }
@@ -35,13 +36,15 @@ type sideConn struct {
 	kind byte
 	in   chan packet
 	dl   *deadline.Deadline
+	stop chan struct{} // only for a replaceable reader
+	once sync.Once
 }
 
 func NewDemux(pc net.PacketConn) *Demux {
 	d := &Demux{pc: pc, done: make(chan struct{}), est: newLossEstimator(256, 0.3)}
 	d.kcp = &sideConn{d: d, kind: KindKCP, in: make(chan packet, 1024), dl: deadline.New()}
 	d.udp = &sideConn{d: d, kind: KindUDP, in: make(chan packet, 1024), dl: deadline.New()}
-	go d.loop()
+	d.wg.Go(d.loop)
 	return d
 }
 
@@ -53,7 +56,7 @@ func (d *Demux) loop() {
 	for {
 		n, addr, err := d.pc.ReadFrom(buf)
 		if err != nil {
-			_ = d.Close()
+			d.shutdown()
 			return
 		}
 		if n < 2 {
@@ -89,18 +92,31 @@ func (d *Demux) loop() {
 	}
 }
 
-func (d *Demux) Close() error {
+func (d *Demux) shutdown() {
 	d.once.Do(func() {
 		close(d.done)
 		_ = d.pc.Close()
 	})
+}
+
+func (d *Demux) Close() error {
+	d.shutdown()
+	d.wg.Wait()
 	return nil
+}
+
+// kcpReader borrows the KCP queue for one client session. Its owner must
+// close and join that session's reader before starting the next one.
+func (d *Demux) kcpReader() *sideConn {
+	return &sideConn{d: d, kind: KindKCP, in: d.kcp.in, dl: deadline.New(), stop: make(chan struct{})}
 }
 
 func (s *sideConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	select {
 	case p := <-s.in:
 		return copy(b, p.b), p.addr, nil
+	case <-s.stop:
+		return 0, nil, net.ErrClosed
 	case <-s.d.done:
 		return 0, nil, net.ErrClosed
 	case <-s.dl.Done():
@@ -130,7 +146,14 @@ func (s *sideConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 // [0,1], derived from gaps in the received sequence numbers.
 func (d *Demux) LossRate() float64 { return d.est.rate() }
 
-func (s *sideConn) Close() error                      { return s.d.Close() }
+func (s *sideConn) Close() error {
+	if s.stop == nil {
+		return s.d.Close()
+	}
+	s.once.Do(func() { close(s.stop) })
+	return nil
+}
+
 func (s *sideConn) LocalAddr() net.Addr               { return s.d.pc.LocalAddr() }
 func (s *sideConn) SetDeadline(t time.Time) error     { s.dl.Set(t); return nil }
 func (s *sideConn) SetReadDeadline(t time.Time) error { s.dl.Set(t); return nil }
