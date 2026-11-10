@@ -14,3 +14,20 @@ bench:
 graph:
 	@deps=$$(go list -deps .) || exit 1; \
 	if echo "$$deps" | grep -E '^github.com/(sagernet|xtls|bogdanfinn|xtaci)/'; then echo 'unexpected dependency of core'; exit 1; fi
+
+.PHONY: xray xray-main consumers mihomo check-latest check
+xray:
+	cd xray && go vet ./... && go test -race -count=1 ./...
+xray-main mihomo:
+	bash test/compat/check.sh $@
+consumers:
+	python3 test/compat/consumer.py
+check-latest:
+	bash test/compat/check.sh latest-sing-box
+check: graph vet test build xray singbox
+	@set -e; for dir in . xray singbox; do (cd "$$dir" && go mod verify && go mod tidy -diff); done
+
+.PHONY: soak
+SOAK ?= 24h
+soak:
+	TURNRELAY_SOAK=$(SOAK) go test -timeout=0 -count=1 -v -run '^TestSoak$$' .

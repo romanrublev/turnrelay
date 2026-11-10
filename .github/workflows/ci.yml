@@ -22,10 +22,30 @@ jobs:
           cache-dependency-path: |
             go.sum
             singbox/go.sum
-      - run: make graph vet test build singbox
-      - name: Validate module manifests
-        run: |
-          for dir in . singbox; do
-            (cd "$dir" && go mod verify && go mod tidy -diff)
-          done
-          git diff --exit-code -- '*.mod' '*.sum'
+            xray/go.sum
+      - run: make check
+      - name: Check manifests
+        run: git diff --exit-code -- '*.mod' '*.sum'
+      - name: Exercise embedded Xray repeatedly
+        working-directory: xray
+        run: go test -race -count=10 -timeout=3m ./...
+
+  compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [xray-main, consumers, check-latest, mihomo]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            singbox/go.sum
+            xray/go.sum
+      - run: make ${{ matrix.target }}
