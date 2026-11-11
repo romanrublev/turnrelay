@@ -24,7 +24,7 @@ func (s *Server) Addr() string     { return s.addr }
 func (s *Server) Allocations() int { return int(s.allocs.Load()) }
 func (s *Server) SetQuota(n int)   { s.quota.Store(int32(n)) }
 
-func Start(t *testing.T) *Server {
+func Start(t testing.TB) *Server {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
@@ -38,7 +38,7 @@ func Start(t *testing.T) *Server {
 
 // start builds the pion server bound to pc and registers cleanup. It is
 // factored out so Restart can rebuild the server on the same address.
-func (s *Server) start(t *testing.T, pc net.PacketConn) {
+func (s *Server) start(t testing.TB, pc net.PacketConn) {
 	t.Helper()
 	key := turn.GenerateAuthKey(s.Username, s.Realm, s.Password)
 	srv, err := turn.NewServer(turn.ServerConfig{
@@ -76,7 +76,7 @@ func (s *Server) start(t *testing.T, pc net.PacketConn) {
 // same address and rebuilds the server with the same credentials. Callers
 // use this to exercise reconnect behavior against a relay that reboots
 // without changing address.
-func (s *Server) Restart(t *testing.T) {
+func (s *Server) Restart(t testing.TB) {
 	t.Helper()
 	if err := s.srv.Close(); err != nil {
 		t.Fatal(err)
