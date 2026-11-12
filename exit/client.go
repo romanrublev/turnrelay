@@ -32,9 +32,8 @@ type Client struct {
 	pipe    net.PacketConn
 	server  net.Addr
 	demux   *Demux
-	udpPipe net.PacketConn // demux.UDP() wrapped in adaptive FEC (realtime flush)
+	udpPipe *fecConn       // demux.UDP() wrapped in adaptive FEC (realtime flush)
 	useq    *flowSequencer // per-flow send sequence for UDP reordering
-	reorder *reorderBuffer // per-flow receive reordering for UDP
 	o       ClientOptions
 
 	mu      sync.Mutex
@@ -60,7 +59,6 @@ func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
 	// real-time), so datagram apps get the same loss recovery as the KCP path.
 	c.udpPipe = newRealtimeFECConn(c.demux.UDP(), c.demux.LossRate)
 	c.useq = newFlowSequencer()
-	c.reorder = newReorderBuffer(defaultReleaseAfter)
 	c.next = uint16(rand.Uint32())
 	c.wg.Go(c.udpLoop)
 	return c
@@ -179,50 +177,27 @@ func (c *Client) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 			break
 		}
 	}
-	a := &clientAssoc{c: c, id: c.next, in: make(chan packet, 256), dl: deadline.New(), done: make(chan struct{})}
+	a := &clientAssoc{c: c, id: c.next, in: make(chan udpItem, 256), dl: deadline.New(), done: make(chan struct{})}
 	c.assocs[a.id] = a
 	return a, nil
 }
 
 func (c *Client) udpLoop() {
-	buf := make([]byte, 65535)
-	udp := c.udpPipe
-	for {
-		n, _, err := udp.ReadFrom(buf)
-		if err != nil {
-			return
-		}
-		seq, frame, ok := splitSeq(buf[:n])
-		if !ok {
-			continue
-		}
-		id, from, payload, err := DecodeUDPFrame(frame)
-		if err != nil {
-			continue
-		}
+	c.udpPipe.receiveUDP(c.useq, func(_ net.Addr, id uint16, from M.Socksaddr) (uint64, chan udpItem) {
 		c.amu.Lock()
 		a := c.assocs[id]
 		c.amu.Unlock()
 		if a == nil {
-			continue
+			return 0, nil
 		}
-		// Reorder per flow (assoc + reply source) before delivering, so the
-		// striped pipe's reordering does not reach the app as jitter or loss.
-		flow := flowID(id, from.String())
-		fromAddr := from.UDPAddr()
-		for _, p := range c.reorder.push(flow, seq, payload, time.Now()) {
-			select {
-			case a.in <- packet{b: p, addr: fromAddr}:
-			default:
-			}
-		}
-	}
+		return flowID(id, from.String()), a.in
+	})
 }
 
 type clientAssoc struct {
 	c    *Client
 	id   uint16
-	in   chan packet
+	in   chan udpItem
 	dl   *deadline.Deadline
 	done chan struct{}
 	once sync.Once
@@ -231,7 +206,7 @@ type clientAssoc struct {
 func (a *clientAssoc) ReadFrom(b []byte) (int, net.Addr, error) {
 	select {
 	case p := <-a.in:
-		return copy(b, p.b), p.addr, nil
+		return copy(b, p.payload), p.dest.UDPAddr(), nil
 	case <-a.done:
 		return 0, nil, net.ErrClosed
 	case <-a.c.closed:
