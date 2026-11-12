@@ -57,56 +57,71 @@ const (
 // flowSequencer hands out monotonic per-flow sequence numbers on the send side.
 type flowSequencer struct {
 	mu  sync.Mutex
-	seq map[uint64]uint32
+	seq map[uint64]flowSequence
 }
 
-func newFlowSequencer() *flowSequencer { return &flowSequencer{seq: map[uint64]uint32{}} }
+type flowSequence struct {
+	next uint32
+	seen time.Time
+}
 
-// next returns the next sequence for flow and advances it. When too many flows
-// accumulate it drops the oldest tracking wholesale; a reset flow's receiver
-// re-anchors on the next datagram, so the only cost is a brief reorder gap.
+func newFlowSequencer() *flowSequencer {
+	return &flowSequencer{seq: make(map[uint64]flowSequence)}
+}
+
 func (s *flowSequencer) next(flow uint64) uint32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.seq) >= defaultMaxFlows {
-		if _, ok := s.seq[flow]; !ok {
-			s.seq = map[uint64]uint32{}
+	f, ok := s.seq[flow]
+	if !ok && len(s.seq) >= defaultMaxFlows {
+		// Retire only the least recently used entry. Resetting the table
+		// would make every active receiver discard the restarted sequences.
+		var oldest uint64
+		var seen time.Time
+		for id, entry := range s.seq {
+			if seen.IsZero() || entry.seen.Before(seen) {
+				oldest, seen = id, entry.seen
+			}
 		}
+		delete(s.seq, oldest)
 	}
-	n := s.seq[flow]
-	s.seq[flow] = n + 1
-	return n
+	s.seq[flow] = flowSequence{next: f.next + 1, seen: time.Now()}
+	return f.next
 }
 
-type reorderFlow struct {
+func (s *flowSequencer) prune(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, entry := range s.seq {
+		// Give the receiver time to forget an idle sequence first.
+		if now.Sub(entry.seen) >= 2*flowIdleTimeout {
+			delete(s.seq, id)
+		}
+	}
+}
+
+type reorderFlow[T any] struct {
 	expected uint32
-	seeded   bool
 	gapAt    time.Time // zero: no pending gap awaiting release
-	pending  map[uint32][]byte
+	pending  map[uint32]T
 	lastSeen time.Time
 }
 
-// reorderOut is one flow-tagged payload a timer-driven flush released.
-type reorderOut struct {
-	flow    uint64
-	payload []byte
-}
-
-// reorderBuffer reorders datagrams per flow. Concurrency-safe.
-type reorderBuffer struct {
-	mu           sync.Mutex
-	flows        map[uint64]*reorderFlow
+// A single receive loop owns the buffer. Each item retains the original
+// delivery queue so a timer can never redirect it to a reused association ID.
+type reorderBuffer[T any] struct {
+	flows        map[uint64]*reorderFlow[T]
 	releaseAfter time.Duration
 	maxPerFlow   int
 	maxFlows     int
 }
 
-func newReorderBuffer(releaseAfter time.Duration) *reorderBuffer {
+func newReorderBuffer[T any](releaseAfter time.Duration) *reorderBuffer[T] {
 	if releaseAfter <= 0 {
 		releaseAfter = defaultReleaseAfter
 	}
-	return &reorderBuffer{
-		flows:        map[uint64]*reorderFlow{},
+	return &reorderBuffer[T]{
+		flows:        map[uint64]*reorderFlow[T]{},
 		releaseAfter: releaseAfter,
 		maxPerFlow:   defaultMaxPerFlow,
 		maxFlows:     defaultMaxFlows,
@@ -120,27 +135,24 @@ func forwardSeq(seq, expected uint32) bool {
 
 // push ingests one datagram and returns this flow's payloads now deliverable in
 // order (possibly none, or several when a datagram fills a gap).
-func (r *reorderBuffer) push(flow uint64, seq uint32, payload []byte, now time.Time) [][]byte {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
+func (r *reorderBuffer[T]) push(flow uint64, seq uint32, payload T, now time.Time) []T {
 	f := r.flows[flow]
 	if f == nil {
 		if len(r.flows) >= r.maxFlows {
-			r.evictIdleLocked(now)
+			return []T{payload} // bypass reordering under pressure
 		}
-		f = &reorderFlow{expected: seq, seeded: true, pending: map[uint32][]byte{}}
+		f = &reorderFlow[T]{expected: seq}
 		r.flows[flow] = f
 	}
 	f.lastSeen = now
 
-	cp := append([]byte(nil), payload...)
-
 	if seq == f.expected {
-		out := [][]byte{cp}
+		out := []T{payload}
 		f.expected++
 		out = drainContiguous(f, out)
-		f.gapAt = time.Time{}
+		if len(f.pending) == 0 {
+			f.gapAt = time.Time{}
+		}
 		return out
 	}
 	if !forwardSeq(seq, f.expected) {
@@ -149,12 +161,15 @@ func (r *reorderBuffer) push(flow uint64, seq uint32, payload []byte, now time.T
 	if _, dup := f.pending[seq]; dup {
 		return nil
 	}
-	f.pending[seq] = cp
+	if f.pending == nil {
+		f.pending = make(map[uint32]T)
+	}
+	f.pending[seq] = payload
 	if f.gapAt.IsZero() {
 		f.gapAt = now
 	}
 
-	var out [][]byte
+	var out []T
 	if len(f.pending) > r.maxPerFlow {
 		out = releaseLowest(f, now, out)
 	}
@@ -166,36 +181,21 @@ func (r *reorderBuffer) push(flow uint64, seq uint32, payload []byte, now time.T
 
 // flush releases gaps that have waited past releaseAfter and evicts idle flows.
 // Call it on a timer so a flow that goes quiet right after a loss still drains.
-func (r *reorderBuffer) flush(now time.Time) []reorderOut {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []reorderOut
+func (r *reorderBuffer[T]) flush(now time.Time) []T {
+	var out []T
 	for id, f := range r.flows {
-		for !f.gapAt.IsZero() && now.Sub(f.gapAt) >= r.releaseAfter {
-			var got [][]byte
-			got = releaseLowest(f, now, got)
-			for _, p := range got {
-				out = append(out, reorderOut{flow: id, payload: p})
-			}
-			if len(f.pending) == 0 {
-				break
-			}
+		if !f.gapAt.IsZero() && now.Sub(f.gapAt) >= r.releaseAfter {
+			out = releaseLowest(f, now, out)
 		}
-	}
-	r.evictIdleLocked(now)
-	return out
-}
-
-func (r *reorderBuffer) evictIdleLocked(now time.Time) {
-	for id, f := range r.flows {
 		if len(f.pending) == 0 && now.Sub(f.lastSeen) >= flowIdleTimeout {
 			delete(r.flows, id)
 		}
 	}
+	return out
 }
 
 // drainContiguous delivers pending datagrams that now sit right at expected.
-func drainContiguous(f *reorderFlow, out [][]byte) [][]byte {
+func drainContiguous[T any](f *reorderFlow[T], out []T) []T {
 	for {
 		p, ok := f.pending[f.expected]
 		if !ok {
@@ -210,7 +210,7 @@ func drainContiguous(f *reorderFlow, out [][]byte) [][]byte {
 // releaseLowest gives up waiting for the missing datagram at expected: it
 // advances to the lowest buffered sequence, delivers it and any now-contiguous
 // run, and re-arms the gap timer if datagrams still wait behind a later hole.
-func releaseLowest(f *reorderFlow, now time.Time, out [][]byte) [][]byte {
+func releaseLowest[T any](f *reorderFlow[T], now time.Time, out []T) []T {
 	var lowest uint32
 	found := false
 	for s := range f.pending {

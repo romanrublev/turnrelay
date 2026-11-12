@@ -15,7 +15,7 @@ func payloads(b [][]byte) string {
 
 // In-order arrivals pass straight through.
 func TestReorderInOrder(t *testing.T) {
-	r := newReorderBuffer(12 * time.Millisecond)
+	r := newReorderBuffer[[]byte](12 * time.Millisecond)
 	now := time.Unix(0, 0)
 	got := ""
 	for i := uint32(0); i < 5; i++ {
@@ -29,7 +29,7 @@ func TestReorderInOrder(t *testing.T) {
 // A datagram that arrives out of order is held, then delivered in order once
 // the gap fills, with no duplication.
 func TestReorderRepairsSwap(t *testing.T) {
-	r := newReorderBuffer(12 * time.Millisecond)
+	r := newReorderBuffer[[]byte](12 * time.Millisecond)
 	now := time.Unix(0, 0)
 	var got string
 	got += payloads(r.push(1, 0, []byte("a"), now)) // deliver a
@@ -46,7 +46,7 @@ func TestReorderRepairsSwap(t *testing.T) {
 // A genuinely lost datagram is not waited for forever: after releaseAfter the
 // held datagram behind the hole is released.
 func TestReorderReleasesAfterTimeout(t *testing.T) {
-	r := newReorderBuffer(12 * time.Millisecond)
+	r := newReorderBuffer[[]byte](12 * time.Millisecond)
 	t0 := time.Unix(0, 0)
 	r.push(1, 0, []byte("a"), t0)        // deliver a; expected=1
 	out := r.push(1, 2, []byte("c"), t0) // seq 1 missing; hold c
@@ -62,19 +62,19 @@ func TestReorderReleasesAfterTimeout(t *testing.T) {
 
 // The timer-driven flush releases a gap when the flow goes quiet after a loss.
 func TestReorderFlushReleasesIdleGap(t *testing.T) {
-	r := newReorderBuffer(12 * time.Millisecond)
+	r := newReorderBuffer[[]byte](12 * time.Millisecond)
 	t0 := time.Unix(0, 0)
 	r.push(7, 0, []byte("a"), t0)
 	r.push(7, 2, []byte("c"), t0) // hold c behind missing seq 1
 	out := r.flush(t0.Add(20 * time.Millisecond))
-	if len(out) != 1 || string(out[0].payload) != "c" || out[0].flow != 7 {
+	if len(out) != 1 || string(out[0]) != "c" {
 		t.Fatalf("flush should release c for flow 7, got %+v", out)
 	}
 }
 
 // A late duplicate of an already-delivered sequence is dropped.
 func TestReorderDropsOldAndDup(t *testing.T) {
-	r := newReorderBuffer(12 * time.Millisecond)
+	r := newReorderBuffer[[]byte](12 * time.Millisecond)
 	now := time.Unix(0, 0)
 	r.push(1, 0, []byte("a"), now)
 	r.push(1, 1, []byte("b"), now)
@@ -88,7 +88,7 @@ func TestReorderDropsOldAndDup(t *testing.T) {
 
 // Distinct flows are independent: a hole in one does not stall another.
 func TestReorderFlowsIndependent(t *testing.T) {
-	r := newReorderBuffer(12 * time.Millisecond)
+	r := newReorderBuffer[[]byte](12 * time.Millisecond)
 	now := time.Unix(0, 0)
 	r.push(1, 0, []byte("a"), now)
 	r.push(1, 2, []byte("c"), now) // flow 1 stalled at gap
@@ -113,7 +113,7 @@ func TestFlowSequencer(t *testing.T) {
 // maxPerFlow bounds memory: an unfilled gap cannot buffer without limit; the
 // buffer releases forward progress instead of growing forever.
 func TestReorderBoundsPerFlow(t *testing.T) {
-	r := newReorderBuffer(time.Hour) // never time-release; force the size bound
+	r := newReorderBuffer[[]byte](time.Hour) // never time-release; force the size bound
 	now := time.Unix(0, 0)
 	r.push(1, 0, []byte("a"), now) // expected=1
 	total := 0
@@ -122,5 +122,54 @@ func TestReorderBoundsPerFlow(t *testing.T) {
 	}
 	if total == 0 {
 		t.Fatal("size bound never forced a release; buffer would grow unbounded")
+	}
+}
+
+func TestReorderPartialGapFillKeepsTimer(t *testing.T) {
+	r := newReorderBuffer[[]byte](defaultReleaseAfter)
+	now := time.Now()
+	r.push(1, 0, []byte("a"), now)
+	r.push(1, 4, []byte("e"), now)
+	r.push(1, 2, []byte("c"), now)
+	if got := payloads(r.push(1, 1, []byte("b"), now)); got != "bc" {
+		t.Fatalf("partial fill = %q", got)
+	}
+	out := r.flush(now.Add(defaultReleaseAfter))
+	if len(out) != 1 || string(out[0]) != "e" {
+		t.Fatalf("pending after partial fill: %v", out)
+	}
+}
+
+func TestReorderCapacityAndExpiry(t *testing.T) {
+	now := time.Now()
+	r := newReorderBuffer[[]byte](defaultReleaseAfter)
+	r.maxFlows = 2
+	r.push(1, 0, []byte("a"), now)
+	r.push(1, 2, []byte("c"), now)
+	r.push(2, 0, []byte("a"), now)
+	r.push(3, 0, []byte("a"), now)
+	if len(r.flows) > 2 || payloads(r.push(1, 1, []byte("b"), now)) != "bc" {
+		t.Fatal("exceeded capacity or lost active flow")
+	}
+	r.flush(now.Add(flowIdleTimeout))
+	if len(r.flows) != 0 {
+		t.Fatal("idle reorder flows retained")
+	}
+}
+
+func TestSequenceSurvivesCapacity(t *testing.T) {
+	s := newFlowSequencer()
+	for i := range defaultMaxFlows {
+		s.next(uint64(i))
+	}
+	s.next(0)
+	s.next(defaultMaxFlows)
+	if got := s.next(0); got != 2 || len(s.seq) > defaultMaxFlows {
+		t.Fatalf("active seq=%d, entries=%d", got, len(s.seq))
+	}
+
+	s.prune(time.Now().Add(2 * flowIdleTimeout))
+	if len(s.seq) != 0 {
+		t.Fatal("idle sequence state retained")
 	}
 }

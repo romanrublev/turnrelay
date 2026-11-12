@@ -57,9 +57,8 @@ func (o *ServerOptions) defaults() {
 type Server struct {
 	o       ServerOptions
 	demux   *Demux
-	udpPipe net.PacketConn // demux.UDP() wrapped in adaptive FEC (realtime flush)
+	udpPipe *fecConn       // demux.UDP() wrapped in adaptive FEC (realtime flush)
 	useq    *flowSequencer // per-flow send sequence for UDP reordering (replies)
-	reorder *reorderBuffer // per-flow receive reordering for UDP (client->dest)
 	dialer  net.Dialer
 	lc      net.ListenConfig
 	amu     sync.Mutex
@@ -71,11 +70,6 @@ type Server struct {
 // maxAssocCache bounds the per-association resolve cache so a client naming
 // many distinct destinations cannot grow it without limit.
 const maxAssocCache = 512
-
-type udpItem struct {
-	dest    M.Socksaddr
-	payload []byte
-}
 
 type assoc struct {
 	peer  net.Addr
@@ -124,7 +118,6 @@ func NewServer(pc net.PacketConn, o ServerOptions) *Server {
 	// mirror of the client's udpPipe, so datagram apps get loss recovery.
 	s.udpPipe = newRealtimeFECConn(s.demux.UDP(), s.demux.LossRate)
 	s.useq = newFlowSequencer()
-	s.reorder = newReorderBuffer(defaultReleaseAfter)
 	if o.Bind != "" {
 		if ip := net.ParseIP(o.Bind); ip != nil {
 			s.dialer.LocalAddr = &net.TCPAddr{IP: ip}
@@ -268,40 +261,15 @@ func isPrivate(ip netip.Addr) bool {
 // serveUDP reads UDP frames from every session and forwards them from a
 // per-(session, assoc) socket; replies go back as frames to that session.
 func (s *Server) serveUDP(ctx context.Context) {
-	udp := s.udpPipe
 	go s.reapAssocs(ctx)
-	buf := make([]byte, 65535)
-	for {
-		n, peer, err := udp.ReadFrom(buf)
+	s.udpPipe.receiveUDP(s.useq, func(peer net.Addr, id uint16, dest M.Socksaddr) (uint64, chan udpItem) {
+		a, err := s.assocFor(ctx, peer, id, s.udpPipe)
 		if err != nil {
-			return
-		}
-		seq, frame, ok := splitSeq(buf[:n])
-		if !ok {
-			continue
-		}
-		id, dest, payload, err := DecodeUDPFrame(frame)
-		if err != nil {
-			continue
-		}
-		a, err := s.assocFor(ctx, peer, id, udp)
-		if err != nil {
-			continue
+			return 0, nil
 		}
 		a.last.Store(time.Now().UnixNano())
-		// Reorder this conversation (client session + assoc + dest) before
-		// forwarding, so the striped pipe's reordering does not reach the real
-		// destination as extra jitter. Resolve and forward run in the
-		// association's own goroutine; each in-order payload is handed over
-		// without blocking (drop under backpressure, datagram semantics).
-		flow := flowID(id, peer.String(), dest.String())
-		for _, p := range s.reorder.push(flow, seq, payload, time.Now()) {
-			select {
-			case a.out <- udpItem{dest: dest, payload: p}:
-			default:
-			}
-		}
-	}
+		return flowID(id, peer.String(), dest.String()), a.out
+	})
 }
 
 func assocKey(peer net.Addr, id uint16) string {
