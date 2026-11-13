@@ -24,7 +24,8 @@ const (
 	ModeWrap = obfs.ModeWrap
 	ModeDTLS = obfs.ModeDTLS
 
-	DefaultConnections = 30
+	MaxPayload         = mux.MaxPayload
+	DefaultConnections = 1
 	MaxConnections     = 60
 )
 

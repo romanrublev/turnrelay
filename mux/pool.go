@@ -13,10 +13,13 @@ import (
 	"github.com/romanrublev/turnrelay/obfs"
 )
 
-// maxDatagram is the largest UDP payload a single Write may carry. A larger
-// datagram could never leave a relay intact; rejecting it at the door keeps
-// it out of the uplink queue, where a write that always fails would be a
-// poison pill that kills every worker that steals it.
+// MaxPayload is the v1 datagram budget before wrapping. Pion TURN v5.1.4
+// rejects inbound messages of 1600 bytes or more. Leave 64 bytes for a
+// Send indication and padding, 134 for WRAP + DTLS and 2 bytes headroom.
+// Actual paths can have a smaller MTU.
+const MaxPayload = 1400
+
+// Receive oversized datagrams intact so a peer can discard them safely.
 const maxDatagram = 65535
 
 // ErrDatagramSize is returned by Write for an empty or oversize datagram.
@@ -325,7 +328,7 @@ func (p *Pool) Close() {
 // queue slot and the closed signal, so a Write after Close could still
 // "succeed" into a queue nobody drains.
 func (p *Pool) Write(ctx context.Context, b []byte) error {
-	if len(b) == 0 || len(b) > maxDatagram {
+	if len(b) == 0 || len(b) > MaxPayload {
 		return ErrDatagramSize
 	}
 	select {
