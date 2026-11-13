@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 )
 
 // Control frames start with 0xff, which is outside WireGuard's message type
@@ -81,6 +82,9 @@ func ParseAuth(b []byte) (tag []byte, ok bool) {
 func VerifyAuth(password string, session [16]byte, tag []byte) bool {
 	return hmac.Equal(tag, AuthTag(password, session))
 }
+
+// ErrReservedFrame indicates a collision with a mux control prefix.
+var ErrReservedFrame = errors.New("mux: datagram uses a reserved control prefix")
 
 func IsControl(b []byte) bool {
 	if len(b) < 4 || b[0] != 0xff {

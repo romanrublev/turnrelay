@@ -297,3 +297,30 @@ func TestServerShutdownDuringAdmission(t *testing.T) {
 		b.Close()
 	}
 }
+
+func TestSessionLifetimeAcrossHandover(t *testing.T) {
+	s := mux.NewServer(mux.ServerOptions{Password: "pw", ZombieAfter: 200 * time.Millisecond})
+	defer s.Close()
+	pc := s.PacketConn().(interface{ HasSession(net.Addr) bool })
+	id := mux.SessionAddr{1}
+	if pc.HasSession(id) {
+		t.Fatal("unregistered session")
+	}
+	a := mustAlloc(t, s, id, "pw")
+	for end := time.Now().Add(time.Second); !pc.HasSession(id); {
+		if time.Now().After(end) {
+			t.Fatal("session did not register")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	a.Close()
+	if !pc.HasSession(id) {
+		t.Fatal("session lost during grace period")
+	}
+	for end := time.Now().Add(2 * time.Second); pc.HasSession(id); {
+		if time.Now().After(end) {
+			t.Fatal("idle session never reaped")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

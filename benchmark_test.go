@@ -144,3 +144,20 @@ func TestSoak(t *testing.T) {
 	}
 	t.Logf("verified %d datagrams", i)
 }
+
+func TestDatagramContract(t *testing.T) {
+	c := loopback(t)
+	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write(mux.EncodeProbe(3)); err != mux.ErrReservedFrame {
+		t.Fatalf("reserved: %v", err)
+	}
+	if _, err := c.Write(make([]byte, turnrelay.MaxPayload+1)); err != mux.ErrDatagramSize {
+		t.Fatalf("oversize: %v", err)
+	}
+	for _, size := range []int{turnrelay.MaxPayload, 1, 1200, 12, 512} {
+		send := bytes.Repeat([]byte{byte(size)}, size)
+		roundTrip(t, c, send, make([]byte, 2048))
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/romanrublev/turnrelay/mux"
 )
 
 // Changing a deadline wakes operations using its previous generation. They
@@ -73,6 +75,9 @@ func (c *datagramConn) Read(b []byte) (int, error) {
 
 func (c *datagramConn) Write(b []byte) (int, error) {
 	return c.do(&c.write, func(ctx context.Context) (int, error) {
+		if mux.IsControl(b) {
+			return 0, mux.ErrReservedFrame
+		}
 		if err := c.d.pool.Write(ctx, b); err != nil {
 			return 0, err
 		}

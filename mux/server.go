@@ -277,6 +277,12 @@ func (p *serverPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (p *serverPacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	if len(b) == 0 || len(b) > MaxPayload {
+		return 0, ErrDatagramSize
+	}
+	if IsControl(b) {
+		return 0, ErrReservedFrame
+	}
 	sa, ok := addr.(SessionAddr)
 	if !ok {
 		return 0, errors.New("mux: WriteTo needs a SessionAddr")
@@ -302,3 +308,10 @@ func (p *serverPacketConn) LocalAddr() net.Addr               { return SessionAd
 func (p *serverPacketConn) SetDeadline(t time.Time) error     { p.dl.Set(t); return nil }
 func (p *serverPacketConn) SetReadDeadline(t time.Time) error { p.dl.Set(t); return nil }
 func (p *serverPacketConn) SetWriteDeadline(time.Time) error  { return nil }
+
+// HasSession reports whether a session still owns its server queue, including
+// the grace period between allocations during network handover.
+func (p *serverPacketConn) HasSession(addr net.Addr) bool {
+	sa, ok := addr.(SessionAddr)
+	return ok && p.s.lifetime.Err() == nil && p.s.lookup(sa) != nil
+}
