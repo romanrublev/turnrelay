@@ -24,6 +24,7 @@ import (
 )
 
 const (
+	srtpBufferSize        = 2048
 	srtpPayloadType uint8 = 100
 	srtpProfile           = srtp.ProtectionProfileAes128CmHmacSha1_80
 	// maxDatagram is the largest UDP payload; read buffers are sized to it
@@ -186,17 +187,19 @@ func (s *demuxSide) SetReadDeadline(t time.Time) error {
 // srtpConn is the net.Conn returned to the mux: RTP framing on Write,
 // SRTP unprotect on Read.
 type srtpConn struct {
-	d      *demux
-	dc     *dtls.Conn
-	enc    *srtp.Context
-	dec    *srtp.Context
-	ssrc   uint32
-	wmu    sync.Mutex
-	seq    uint16
-	ts     uint32
-	dl     *deadline.Deadline // see demuxSide's doc comment for why this type
-	closed chan struct{}
-	once   sync.Once
+	d    *demux
+	dc   *dtls.Conn
+	enc  *srtp.Context
+	dec  *srtp.Context
+	ssrc uint32
+	// Pion contexts and their scratch space are owned by one direction.
+	rmu, wmu              sync.Mutex
+	decoded, raw, encoded [srtpBufferSize]byte
+	seq                   uint16
+	ts                    uint32
+	dl                    *deadline.Deadline // see demuxSide's doc comment for why this type
+	closed                chan struct{}
+	once                  sync.Once
 }
 
 func newSRTPConn(d *demux, dc *dtls.Conn, isClient bool) (*srtpConn, error) {
@@ -230,17 +233,19 @@ func newSRTPConn(d *demux, dc *dtls.Conn, isClient bool) (*srtpConn, error) {
 }
 
 func (c *srtpConn) Read(b []byte) (int, error) {
+	c.rmu.Lock()
+	defer c.rmu.Unlock()
 	for {
 		select {
 		case pkt, ok := <-c.d.rtpCh:
 			if !ok {
 				return 0, net.ErrClosed
 			}
-			plain, err := c.dec.DecryptRTP(nil, pkt, nil)
+			var h rtp.Header
+			plain, err := c.dec.DecryptRTP(c.decoded[:0], pkt, &h)
 			if err != nil {
 				continue
 			}
-			var h rtp.Header
 			n, err := h.Unmarshal(plain)
 			if err != nil {
 				continue
@@ -262,11 +267,11 @@ func (c *srtpConn) Write(b []byte) (int, error) {
 	pkt := rtp.Packet{Header: rtp.Header{Version: 2, PayloadType: srtpPayloadType, SequenceNumber: c.seq, Timestamp: c.ts, SSRC: c.ssrc}, Payload: b}
 	c.seq++
 	c.ts += uint32(len(b))
-	raw, err := pkt.Marshal()
+	n, err := pkt.MarshalTo(c.raw[:])
 	if err != nil {
 		return 0, err
 	}
-	enc, err := c.enc.EncryptRTP(nil, raw, nil)
+	enc, err := c.enc.EncryptRTP(c.encoded[:0], c.raw[:n], nil)
 	if err != nil {
 		return 0, err
 	}

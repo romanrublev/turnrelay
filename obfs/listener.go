@@ -361,7 +361,7 @@ type srtpSession struct {
 func serveSRTP(ctx context.Context, raw net.PacketConn, opts []dtls.ServerOption, out chan<- net.Conn) {
 	ps := newPerSource(srcSessionTTL)
 	go ps.reap(ctx)
-	buf := make([]byte, 2048)
+	buf := make([]byte, srtpBufferSize)
 	for {
 		n, addr, err := raw.ReadFrom(buf)
 		if err != nil {
