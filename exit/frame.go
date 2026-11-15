@@ -11,6 +11,8 @@ import (
 	"io"
 
 	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/romanrublev/turnrelay/mux"
 )
 
 // Discriminator byte, the first byte of every payload datagram on the pipe.
@@ -25,11 +27,19 @@ const (
 
 var ErrFrame = errors.New("exit: malformed frame")
 
+// The largest UDP frame in a block also determines its parity shard size.
+// Reserve the demux kind, FEC header, shard length and per-flow sequence.
+const maxUDPFrame = mux.MaxPayload - 1 - fecHeaderLen - 2 - 4
+
 // EncodeUDPFrame builds the body of a UDP datagram frame (the discriminator
 // is added by Demux): [assoc][atyp][addr][port][payload].
 func EncodeUDPFrame(assoc uint16, addr M.Socksaddr, payload []byte) ([]byte, error) {
+	header := 2 + M.SocksaddrSerializer.AddrPortLen(addr)
+	if len(payload) > maxUDPFrame-header {
+		return nil, mux.ErrDatagramSize
+	}
 	var b bytes.Buffer
-	b.Grow(2 + M.SocksaddrSerializer.AddrPortLen(addr) + len(payload))
+	b.Grow(header + len(payload))
 	var a [2]byte
 	binary.BigEndian.PutUint16(a[:], assoc)
 	b.Write(a[:])
@@ -42,7 +52,7 @@ func EncodeUDPFrame(assoc uint16, addr M.Socksaddr, payload []byte) ([]byte, err
 
 // DecodeUDPFrame parses a frame body. payload aliases b.
 func DecodeUDPFrame(b []byte) (assoc uint16, addr M.Socksaddr, payload []byte, err error) {
-	if len(b) < 2 {
+	if len(b) < 2 || len(b) > maxUDPFrame {
 		return 0, M.Socksaddr{}, nil, ErrFrame
 	}
 	assoc = binary.BigEndian.Uint16(b[:2])

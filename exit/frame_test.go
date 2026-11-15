@@ -2,10 +2,13 @@ package exit
 
 import (
 	"bytes"
+	"errors"
 	"net/netip"
 	"testing"
 
 	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/romanrublev/turnrelay/mux"
 )
 
 func TestUDPFrameRoundTrip(t *testing.T) {
@@ -46,5 +49,38 @@ func TestStreamHeaderRoundTrip(t *testing.T) {
 	}
 	if _, err := ReadStreamHeader(bytes.NewReader([]byte{0x02, 0x01, 1, 2, 3, 4, 0, 80})); err == nil {
 		t.Fatal("unknown cmd accepted")
+	}
+}
+
+func TestUDPFrameBudget(t *testing.T) {
+	for _, tc := range []struct {
+		host      string
+		addrBytes int
+	}{
+		{"127.0.0.1", 7},
+		{"::1", 19},
+		{"example.org", 4 + len("example.org")},
+	} {
+		addr := M.ParseSocksaddrHostPort(tc.host, 53)
+		limit := mux.MaxPayload - 14 - 2 - tc.addrBytes
+		frame, err := EncodeUDPFrame(1, addr, make([]byte, limit))
+		if err != nil {
+			t.Fatalf("%s max: %v", tc.host, err)
+		}
+		shards, err := encodeBlock(newFECCodec(), 1, [][]byte{prependSeq(0, frame)}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, shard := range shards {
+			if got := 1 + len(shard); got != mux.MaxPayload {
+				t.Fatalf("%s: wire size %d", tc.host, got)
+			}
+		}
+		if _, err := EncodeUDPFrame(1, addr, make([]byte, limit+1)); !errors.Is(err, mux.ErrDatagramSize) {
+			t.Fatalf("%s oversize: %v", tc.host, err)
+		}
+		if _, _, _, err := DecodeUDPFrame(append(frame, 0)); !errors.Is(err, ErrFrame) {
+			t.Fatalf("%s oversize decode: %v", tc.host, err)
+		}
 	}
 }
