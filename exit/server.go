@@ -311,7 +311,7 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 			if err != nil {
 				return
 			}
-			saddr := M.SocksaddrFromNet(from)
+			saddr := M.SocksaddrFromNet(from).Unwrap()
 			frame, err := EncodeUDPFrame(id, saddr, rb[:n])
 			if err != nil {
 				continue

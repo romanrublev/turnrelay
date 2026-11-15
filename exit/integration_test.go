@@ -1,7 +1,9 @@
 package exit_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/exit"
+	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs"
 	"github.com/romanrublev/turnrelay/relay/turntest"
 )
@@ -180,5 +183,36 @@ func TestFullStackDeniesPrivateDestination(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if n, err := conn.Read(make([]byte, 16)); err == nil {
 		t.Fatalf("loopback destination served %d bytes", n)
+	}
+}
+
+func TestFullStackUDPBudget(t *testing.T) {
+	c := stack(t, "pw", "pw", true)
+	pc, err := c.ListenPacket(t.Context(), M.Socksaddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	echo := udpEcho(t)
+	const maxIPv4 = mux.MaxPayload - 14 - 2 - 7
+	if n, err := pc.WriteTo(make([]byte, maxIPv4+1), echo); n != 0 || !errors.Is(err, mux.ErrDatagramSize) {
+		t.Fatalf("oversize write: n=%d err=%v", n, err)
+	}
+	buf := make([]byte, 2048)
+	for _, size := range []int{1200, maxIPv4} {
+		msg := bytes.Repeat([]byte{0x71}, size)
+		for attempt := 0; ; attempt++ {
+			if _, err := pc.WriteTo(msg, echo); err != nil {
+				t.Fatal(err)
+			}
+			pc.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+			n, _, err := pc.ReadFrom(buf)
+			if err == nil && bytes.Equal(buf[:n], msg) {
+				break
+			}
+			if attempt == 9 {
+				t.Fatalf("echo of %d bytes: n=%d err=%v", size, n, err)
+			}
+		}
 	}
 }

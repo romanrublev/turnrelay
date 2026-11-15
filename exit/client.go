@@ -224,7 +224,7 @@ func (a *clientAssoc) WriteTo(b []byte, addr net.Addr) (int, error) {
 		return 0, net.ErrClosed
 	default:
 	}
-	dest := M.SocksaddrFromNet(addr)
+	dest := M.SocksaddrFromNet(addr).Unwrap()
 	frame, err := EncodeUDPFrame(a.id, dest, b)
 	if err != nil {
 		return 0, err
