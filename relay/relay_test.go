@@ -15,8 +15,21 @@ import (
 )
 
 func TestAllocateAndEcho(t *testing.T) {
-	ts := turntest.Start(t)
-	peer, _ := net.ListenPacket("udp4", "127.0.0.1:0")
+	for _, udp := range []bool{true, false} {
+		t.Run(fmt.Sprintf("udp=%t", udp), func(t *testing.T) { checkEcho(t, udp) })
+	}
+}
+
+func checkEcho(t *testing.T, udp bool) {
+	start := turntest.Start
+	if !udp {
+		start = turntest.StartTCP
+	}
+	ts := start(t)
+	peer, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer peer.Close()
 	go func() {
 		buf := make([]byte, 1500)
@@ -31,7 +44,7 @@ func TestAllocateAndEcho(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	a, err := relay.Allocate(ctx, relay.Options{Server: ts.Addr(), Username: ts.Username, Password: ts.Password, UDP: true})
+	a, err := relay.Allocate(ctx, relay.Options{Server: ts.Addr(), Username: ts.Username, Password: ts.Password, UDP: udp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,14 +52,16 @@ func TestAllocateAndEcho(t *testing.T) {
 	if ts.Allocations() != 1 {
 		t.Fatalf("allocations %d", ts.Allocations())
 	}
+	// Match the smallest control probe. The TCP leg carries complete
+	// framed packets, never a bare four-byte application datagram.
 	rc := a.Relayed()
-	if _, err := rc.WriteTo([]byte("ping"), peer.LocalAddr()); err != nil {
+	if _, err := rc.WriteTo([]byte("probe-123456"), peer.LocalAddr()); err != nil {
 		t.Fatal(err)
 	}
 	buf := make([]byte, 1500)
 	_ = rc.SetReadDeadline(time.Now().Add(3 * time.Second))
 	n, from, err := rc.ReadFrom(buf)
-	if err != nil || string(buf[:n]) != "ping" {
+	if err != nil || string(buf[:n]) != "probe-123456" {
 		t.Fatalf("echo: n=%d err=%v", n, err)
 	}
 	if from.String() != peer.LocalAddr().String() {
@@ -72,8 +87,44 @@ func TestAllocateAuthAndQuotaErrors(t *testing.T) {
 	}
 }
 
-func TestAllocateTCP(t *testing.T) {
-	t.Skip("turntest is UDP only; TCP transport is covered by the e2e run against a real relay")
+func TestCanceledAllocation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := relay.Allocate(ctx, relay.Options{Server: "localhost:3478", UDP: true, DialContext: func(context.Context, string, string) (net.Conn, error) {
+		t.Fatal("dial after cancellation")
+		return nil, nil
+	}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+}
+
+func TestCancelSilentRelay(t *testing.T) {
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := relay.Allocate(ctx, relay.Options{Server: pc.LocalAddr().String(), UDP: true, Username: "u", Password: "p"})
+		result <- err
+	}()
+	_ = pc.SetReadDeadline(time.Now().Add(time.Second))
+	if _, _, err := pc.ReadFrom(make([]byte, 1500)); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected cancellation, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waiting for silent TURN server")
+	}
 }
 
 // turnErr builds a *stun.TurnError with the given numeric code, wrapped the
