@@ -2,6 +2,7 @@ package credpool
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 
 func opts() Options {
 	return Options{Links: []string{"L1", "L2"}, ConnsPerSlot: 2, TTL: 10 * time.Minute, Margin: time.Minute,
-		CooldownMin: 0, CooldownMax: 0, CaptchaCooldown: time.Minute,
+		CooldownMin: 0, CooldownMax: 0, RefreshCooldown: time.Minute,
 		Now: time.Now, Sleep: func(context.Context, time.Duration) error { return nil }, Logf: func(string, ...any) {}}
 }
 
@@ -100,23 +101,23 @@ func TestExpiredCredentialRefetches(t *testing.T) {
 	}
 }
 
-func TestCaptchaCoolsDown(t *testing.T) {
+func TestRateLimitCoolsDown(t *testing.T) {
 	calls := 0
 	f := func(context.Context, string) (provider.Credential, error) {
 		calls++
-		return provider.Credential{}, &provider.CaptchaRequiredError{Sid: "1"}
+		return provider.Credential{}, provider.ErrRateLimited
 	}
 	p := New(f, opts())
 	_, err := p.Acquire(context.Background(), 0)
-	if !provider.IsCaptcha(err) {
+	if !errors.Is(err, provider.ErrRateLimited) {
 		t.Fatalf("got %v", err)
 	}
 	_, err = p.Acquire(context.Background(), 0)
-	if !provider.IsCaptcha(err) || calls != 1 {
+	if !errors.Is(err, provider.ErrRateLimited) || calls != 1 {
 		t.Fatalf("second acquire should fail fast from cooldown: calls=%d err=%v", calls, err)
 	}
-	if p.Stats().CaptchaUntil.IsZero() {
-		t.Fatal("stats lack captcha deadline")
+	if p.Stats().RefreshPausedUntil.IsZero() {
+		t.Fatal("stats lack rate limit deadline")
 	}
 }
 
@@ -259,25 +260,25 @@ func TestConcurrentQuotaRefetch(t *testing.T) {
 	}
 }
 
-// TestCaptchaBorrowsSpareCapacity covers a captcha response on a fetch for a
+// TestRateLimitBorrowsSpareCapacity covers a rate limit response on a fetch for a
 // brand new slot while another slot still has spare capacity: the worker
-// must borrow that spare capacity instead of failing with the captcha error.
-// Only once every slot is full does the captcha error actually surface.
+// must borrow that spare capacity instead of failing with the rate limit error.
+// Only once every slot is full does the rate limit error actually surface.
 //
-// ConnsPerSlot is 3, not 2, so that after the first captcha-triggered borrow
+// ConnsPerSlot is 3, not 2, so that after the first rate limit-triggered borrow
 // (worker 3, via the post-fetchInto-error retry) slot 0 still has exactly
 // one free index left. That lets a second borrow (worker 6) be pinned to the
-// *upfront* "ownSlot != nil || captchaActive" branch specifically: since it
+// *upfront* "ownSlot != nil || paused" branch specifically: since it
 // never calls fetchInto at all, the fetch counter must not move, which only
 // happens through that branch (the retry-after-error path always burns a
 // fetch call first).
-func TestCaptchaBorrowsSpareCapacity(t *testing.T) {
+func TestRateLimitBorrowsSpareCapacity(t *testing.T) {
 	var n atomic.Int32
 	f := func(_ context.Context, link string) (provider.Credential, error) {
 		if n.Add(1) == 1 {
 			return provider.Credential{Username: link, Relays: []string{"r"}, Link: link}, nil
 		}
-		return provider.Credential{}, &provider.CaptchaRequiredError{Sid: "1"}
+		return provider.Credential{}, provider.ErrRateLimited
 	}
 	o := opts()
 	o.ConnsPerSlot = 3
@@ -288,7 +289,7 @@ func TestCaptchaBorrowsSpareCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	l2, err := p.Acquire(context.Background(), 3) // own slot 1: fetch hits captcha, must borrow slot 0 via the retry
+	l2, err := p.Acquire(context.Background(), 3) // own slot 1: fetch hits rate limit, must borrow slot 0 via the retry
 	if err != nil {
 		t.Fatalf("worker 3 should borrow slot 0's spare capacity, got err %v", err)
 	}
@@ -296,29 +297,29 @@ func TestCaptchaBorrowsSpareCapacity(t *testing.T) {
 		t.Fatalf("expected worker 3 to borrow slot %d, got %d", l0.Slot, l2.Slot)
 	}
 	if n.Load() != 2 {
-		t.Fatalf("fetches %d, want exactly 2 (initial fetch plus the captcha attempt)", n.Load())
+		t.Fatalf("fetches %d, want exactly 2 (initial fetch plus the rate limit attempt)", n.Load())
 	}
 
-	// The captcha deadline is now active and slot 0 has exactly one free
+	// The rate limit deadline is now active and slot 0 has exactly one free
 	// index (2 of 3 used). A worker whose own slot doesn't exist yet must
-	// borrow that last index through the upfront captchaActive branch,
+	// borrow that last index through the upfront paused branch,
 	// without ever calling the fetcher again.
-	l4, err := p.Acquire(context.Background(), 6) // own slot 2: no slot, captcha active -> must borrow slot 0 directly
+	l4, err := p.Acquire(context.Background(), 6) // own slot 2: no slot, rate limit active -> must borrow slot 0 directly
 	if err != nil {
-		t.Fatalf("worker 6 should borrow slot 0's last free index under the active captcha cooldown, got err %v", err)
+		t.Fatalf("worker 6 should borrow slot 0's last free index under the active rate limit cooldown, got err %v", err)
 	}
 	if l4.Slot != l0.Slot {
 		t.Fatalf("expected worker 6 to borrow slot %d, got %d", l0.Slot, l4.Slot)
 	}
 	if n.Load() != 2 {
-		t.Fatalf("fetches %d, want no fetcher call for the captchaActive borrow", n.Load())
+		t.Fatalf("fetches %d, want no fetcher call for the paused borrow", n.Load())
 	}
 
-	// slot 0 is now full (3/3) and the captcha cooldown is still active: a
+	// slot 0 is now full (3/3) and the rate limit cooldown is still active: a
 	// further slot-less worker with nothing to borrow must fail.
 	_, err = p.Acquire(context.Background(), 9) // own slot 3
-	if !provider.IsCaptcha(err) {
-		t.Fatalf("want captcha error once slot 0 is full, got %v", err)
+	if !errors.Is(err, provider.ErrRateLimited) {
+		t.Fatalf("want rate limit error once slot 0 is full, got %v", err)
 	}
 }
 
@@ -366,9 +367,7 @@ func TestDefaultsClampMargin(t *testing.T) {
 	}
 }
 
-// TestRefreshLogTruncatesLink: the refresh log line shows only the first
-// six characters of the call link hash.
-func TestRefreshLogTruncatesLink(t *testing.T) {
+func TestRefreshLogOmitsSource(t *testing.T) {
 	const link = "AbCdEfGhIjKlMnOp"
 	var logged []string
 	o := opts()
@@ -383,10 +382,31 @@ func TestRefreshLogTruncatesLink(t *testing.T) {
 	if len(logged) != 1 {
 		t.Fatalf("logged %v", logged)
 	}
-	if strings.Contains(logged[0], link) || !strings.Contains(logged[0], "AbCdEf...") {
-		t.Fatalf("log line %q, want the link cut to AbCdEf...", logged[0])
+	if strings.Contains(logged[0], "AbCdEf") {
+		t.Fatal("source identifier in log")
 	}
-	if shortLink("static") != "static" || shortLink("abc") != "abc" {
-		t.Fatal("short links must stay intact")
+}
+
+func TestCancelWhileWaitingForRefresh(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	p := New(func(ctx context.Context, _ string) (provider.Credential, error) {
+		close(entered)
+		<-release
+		return provider.Credential{}, context.Canceled
+	}, opts())
+	defer close(release)
+	go func() { _, _ = p.Acquire(t.Context(), 0) }()
+	<-entered
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := p.Acquire(ctx, 1); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled worker waited for another refresh")
 	}
 }

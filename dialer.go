@@ -64,7 +64,7 @@ type Config struct {
 type Stats struct {
 	Workers, Active, Connecting, Restarts int
 	CredSlots                             int
-	CaptchaUntil                          time.Time
+	RefreshPausedUntil                    time.Time
 	LastError                             string
 }
 
@@ -268,7 +268,7 @@ func OpenPacket(ctx context.Context, cfg Config) (net.PacketConn, error) {
 func (d *Dialer) Stats() Stats {
 	ps, cs := d.pool.Stats(), d.creds.Stats()
 	st := Stats{Workers: d.workers, Active: ps.Active, Connecting: ps.Connecting, Restarts: ps.Restarts,
-		CredSlots: cs.Slots, CaptchaUntil: cs.CaptchaUntil, LastError: ps.LastError}
+		CredSlots: cs.Slots, RefreshPausedUntil: cs.RefreshPausedUntil, LastError: ps.LastError}
 	if st.LastError == "" {
 		st.LastError = cs.LastError
 	}
