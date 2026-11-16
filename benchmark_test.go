@@ -18,9 +18,15 @@ import (
 )
 
 // A one-worker local reference path, independent of application or engine.
-func loopback(t testing.TB) net.Conn {
+func loopback(t testing.TB) net.Conn { return localSession(t, true) }
+
+func localSession(t testing.TB, udp bool) net.Conn {
 	t.Helper()
-	ts := turntest.Start(t)
+	start := turntest.Start
+	if !udp {
+		start = turntest.StartTCP
+	}
+	ts := start(t)
 	cert, err := obfs.GenerateServerCert()
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +36,7 @@ func loopback(t testing.TB) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	cfg := turnrelay.Config{Provider: "static", TURNServer: ts.Addr(), TURNUsername: ts.Username, TURNPassword: ts.Password,
+	cfg := turnrelay.Config{TURNUDP: &udp, Provider: "static", TURNServer: ts.Addr(), TURNUsername: ts.Username, TURNPassword: ts.Password,
 		Server: l.Addr().(*net.UDPAddr).AddrPort(), ServerFingerprint: obfs.CertFingerprint(cert), Connections: 1, Password: "loopback"}
 	s := mux.NewServer(mux.ServerOptions{Password: cfg.Password})
 	t.Cleanup(func() { s.Close() })
@@ -159,5 +165,15 @@ func TestDatagramContract(t *testing.T) {
 	for _, size := range []int{turnrelay.MaxPayload, 1, 1200, 12, 512} {
 		send := bytes.Repeat([]byte{byte(size)}, size)
 		roundTrip(t, c, send, make([]byte, 2048))
+	}
+}
+
+func TestPacketOverTCPRelay(t *testing.T) {
+	c := localSession(t, false)
+	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{1, 4, 127, 1200, turnrelay.MaxPayload} {
+		roundTrip(t, c, bytes.Repeat([]byte{byte(size)}, size), make([]byte, 2048))
 	}
 }

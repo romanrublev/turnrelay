@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,10 +65,12 @@ func (c *connectedConn) WriteTo(b []byte, _ net.Addr) (int, error) { return c.Co
 // when set.
 func dialUDP(ctx context.Context, o Options, raddr *net.UDPAddr) (net.PacketConn, io.Closer, error) {
 	if o.DialContext == nil {
-		c, err := net.DialUDP("udp", nil, raddr)
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, "udp", raddr.String())
 		if err != nil {
 			return nil, nil, err
 		}
+		c := conn.(*net.UDPConn)
 		setBuffers(c)
 		return &connectedUDP{c}, c, nil
 	}
@@ -94,13 +98,46 @@ func setBuffers(c *net.UDPConn) {
 	_ = c.SetWriteBuffer(640 * 1024)
 }
 
+func resolve(ctx context.Context, server string) (*net.UDPAddr, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	host, port, err := net.SplitHostPort(server)
+	if err != nil {
+		return nil, err
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if host == "" || err != nil || n == 0 {
+		return nil, errors.New("invalid TURN endpoint")
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, errors.New("empty TURN address list")
+	}
+	// Preserve ResolveUDPAddr's IPv4 preference for dual-stack names.
+	ip := ips[0].Unmap()
+	for _, addr := range ips {
+		if addr.Unmap().Is4() {
+			ip = addr.Unmap()
+			break
+		}
+	}
+	if ip.IsUnspecified() || ip.IsMulticast() {
+		return nil, errors.New("invalid TURN address")
+	}
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, uint16(n))), nil
+}
+
 func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 	if o.Logger == nil {
 		f := logging.NewDefaultLoggerFactory()
 		f.DefaultLogLevel = logging.LogLevelWarn
 		o.Logger = f
 	}
-	raddr, err := net.ResolveUDPAddr("udp", o.Server)
+	raddr, err := resolve(ctx, o.Server)
 	if err != nil {
 		return nil, fmt.Errorf("relay: resolve %s: %w", o.Server, err)
 	}

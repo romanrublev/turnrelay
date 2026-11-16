@@ -1,4 +1,4 @@
-// Package turntest runs pion/turn as a stand-in for VK's relay.
+// Package turntest provides a local Pion TURN server with test credentials.
 package turntest
 
 import (
@@ -32,16 +32,16 @@ func Start(t testing.TB) *Server {
 	}
 	s := &Server{addr: pc.LocalAddr().String(), Username: "user", Password: "pass", Realm: "turnrelay.test"}
 	s.quota.Store(1 << 30)
-	s.start(t, pc)
+	s.start(t, pc, nil)
 	return s
 }
 
 // start builds the pion server bound to pc and registers cleanup. It is
 // factored out so Restart can rebuild the server on the same address.
-func (s *Server) start(t testing.TB, pc net.PacketConn) {
+func (s *Server) start(t testing.TB, pc net.PacketConn, ln net.Listener) {
 	t.Helper()
 	key := turn.GenerateAuthKey(s.Username, s.Realm, s.Password)
-	srv, err := turn.NewServer(turn.ServerConfig{
+	cfg := turn.ServerConfig{
 		Realm:         s.Realm,
 		LoggerFactory: logging.NewDefaultLoggerFactory(),
 		AuthHandler: func(ra *turn.RequestAttributes) (string, []byte, bool) {
@@ -57,14 +57,14 @@ func (s *Server) start(t testing.TB, pc net.PacketConn) {
 			OnAllocationCreated: func(_, _ net.Addr, _, _, _ string, _ net.Addr, _ int) { s.allocs.Add(1) },
 			OnAllocationDeleted: func(_, _ net.Addr, _, _, _ string) { s.allocs.Add(-1) },
 		},
-		PacketConnConfigs: []turn.PacketConnConfig{{
-			PacketConn: pc,
-			RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{
-				RelayAddress: net.ParseIP("127.0.0.1"),
-				Address:      "127.0.0.1",
-			},
-		}},
-	})
+	}
+	generator := &turn.RelayAddressGeneratorStatic{RelayAddress: net.ParseIP("127.0.0.1"), Address: "127.0.0.1"}
+	if pc != nil {
+		cfg.PacketConnConfigs = []turn.PacketConnConfig{{PacketConn: pc, RelayAddressGenerator: generator}}
+	} else {
+		cfg.ListenerConfigs = []turn.ListenerConfig{{Listener: ln, RelayAddressGenerator: generator}}
+	}
+	srv, err := turn.NewServer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,5 +86,18 @@ func (s *Server) Restart(t testing.TB) {
 		t.Fatal(err)
 	}
 	s.allocs.Store(0)
-	s.start(t, pc)
+	s.start(t, pc, nil)
+}
+
+// StartTCP accepts TURN over TCP. The relay-to-peer leg remains UDP.
+func StartTCP(t testing.TB) *Server {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{addr: l.Addr().String(), Username: "user", Password: "pass", Realm: "turnrelay.test"}
+	s.quota.Store(1 << 30)
+	s.start(t, nil, l)
+	return s
 }
