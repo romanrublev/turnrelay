@@ -1,5 +1,4 @@
-// Package credpool hands VK TURN credentials to workers under VK's quota:
-// 10 allocations per credential, one anonymous participant per credential.
+// Package credpool leases credentials to TURN workers and coordinates refreshes.
 // Policy follows anton48/vk-turn-proxy-ios pkg/proxy/credpool.go (GPL-3.0).
 package credpool
 
@@ -30,7 +29,7 @@ type Options struct {
 	Margin          time.Duration
 	CooldownMin     time.Duration
 	CooldownMax     time.Duration
-	CaptchaCooldown time.Duration
+	RefreshCooldown time.Duration
 	// RelayCooldown is how long a relay reported degraded via FailedRelay is
 	// avoided. VK hands only 1-2 relays per credential, so a lossy relay
 	// effectively poisons its credential; the cooldown is keyed by relay URL
@@ -68,8 +67,8 @@ func (o *Options) defaults() {
 	if o.CooldownMin == 0 && o.CooldownMax == 0 {
 		o.CooldownMin, o.CooldownMax = 3*time.Second, 6*time.Second
 	}
-	if o.CaptchaCooldown == 0 {
-		o.CaptchaCooldown = time.Minute
+	if o.RefreshCooldown == 0 {
+		o.RefreshCooldown = time.Minute
 	}
 	if o.RelayCooldown == 0 {
 		o.RelayCooldown = 5 * time.Minute
@@ -114,40 +113,31 @@ type slot struct {
 }
 
 type Stats struct {
-	Slots        int
-	Active       int
-	LastError    string
-	CaptchaUntil time.Time
+	Slots              int
+	Active             int
+	LastError          string
+	RefreshPausedUntil time.Time
 }
 
 type Pool struct {
 	fetch Fetcher
 	o     Options
 
-	mu        sync.Mutex
-	slots     map[int]*slot
-	badRelays map[string]time.Time // relay URL -> cooldown expiry
-	fetchMu   sync.Mutex           // one fetch at a time
-	lastFetch time.Time
-	captcha   time.Time
-	lastErr   error
+	mu          sync.Mutex
+	slots       map[int]*slot
+	badRelays   map[string]time.Time // relay URL -> cooldown expiry
+	fetchGate   chan struct{}        // one fetch at a time
+	lastFetch   time.Time
+	pausedUntil time.Time
+	lastErr     error
 }
 
 func New(f Fetcher, o Options) *Pool {
 	o.defaults()
-	return &Pool{fetch: f, o: o, slots: map[int]*slot{}, badRelays: map[string]time.Time{}}
+	return &Pool{fetchGate: make(chan struct{}, 1), fetch: f, o: o, slots: map[int]*slot{}, badRelays: map[string]time.Time{}}
 }
 
 func (p *Pool) linkFor(s int) string { return p.o.Links[s%len(p.o.Links)] }
-
-// shortLink is what the log gets to see of a call link hash: enough to tell
-// links apart, not enough to join the call from a log line.
-func shortLink(link string) string {
-	if len(link) <= 6 {
-		return link
-	}
-	return link[:6] + "..."
-}
 
 // expired reports whether s's credential is older than TTL-Margin. s must
 // be non-nil.
@@ -228,6 +218,9 @@ func (p *Pool) borrow() (*Lease, bool) {
 }
 
 func (p *Pool) Acquire(ctx context.Context, worker int) (*Lease, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	own := worker / p.o.ConnsPerSlot
 	fetched := false
 	for {
@@ -241,30 +234,30 @@ func (p *Pool) Acquire(ctx context.Context, worker int) (*Lease, error) {
 			// The slot is otherwise usable but can only offer a cooling
 			// relay right now; fall through to borrow or fetch a fresh link.
 		}
-		captchaActive := p.o.Now().Before(p.captcha)
+		paused := p.o.Now().Before(p.pausedUntil)
 		// Borrow spare capacity from another slot when this worker's own
 		// slot exists but has degraded (saturated, invalidated, or
-		// expired), or when a captcha cooldown is blocking new fetches
+		// expired), or when a rate limit cooldown is blocking new fetches
 		// entirely: either way, another slot with room beats waiting.
 		// A worker whose own slot was never established (map key absent)
-		// and no captcha is active instead goes straight to fetching its
+		// and no rate limit is active instead goes straight to fetching its
 		// own, so a freshly-needed slot gets its own credential and Link
 		// rotation instead of silently sharing another slot's quota.
-		if ownSlot != nil || captchaActive {
+		if ownSlot != nil || paused {
 			if l, ok := p.borrow(); ok {
 				p.mu.Unlock()
 				return l, nil
 			}
 		}
-		if captchaActive {
-			until := p.captcha
+		if paused {
+			until := p.pausedUntil
 			p.mu.Unlock()
-			return nil, fmt.Errorf("credpool: captcha cooldown until %s: %w", until.Format(time.Kitchen), &provider.CaptchaRequiredError{})
+			return nil, fmt.Errorf("credpool: rate limit cooldown until %s: %w", until.Format(time.Kitchen), provider.ErrRateLimited)
 		}
 		p.mu.Unlock()
 		if fetched {
 			// We already fetched a fresh credential this call and still cannot
-			// lease, and no captcha is blocking us: the relays we can reach are
+			// lease, and no rate limit is blocking us: the relays we can reach are
 			// all on a degraded cooldown. Fetching yet another credential would
 			// be a new anonymous call join every few seconds (a ban footprint)
 			// for a relay that is just as likely to be cooling. Surface a
@@ -273,7 +266,7 @@ func (p *Pool) Acquire(ctx context.Context, worker int) (*Lease, error) {
 			return nil, ErrRelayCooling
 		}
 		if err := p.fetchInto(ctx, own); err != nil {
-			// The fetch itself failed (captcha, quota, network...); before
+			// The fetch itself failed (rate limit, quota, network...); before
 			// surfacing that, see whether another slot became usable while
 			// we were trying (e.g. a concurrent fetch on another worker's
 			// slot landed in the meantime).
@@ -290,19 +283,26 @@ func (p *Pool) Acquire(ctx context.Context, worker int) (*Lease, error) {
 }
 
 func (p *Pool) fetchInto(ctx context.Context, id int) error {
-	p.fetchMu.Lock()
-	defer p.fetchMu.Unlock()
+	select {
+	case p.fetchGate <- struct{}{}:
+		defer func() { <-p.fetchGate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p.mu.Lock()
-	if p.o.Now().Before(p.captcha) {
-		// A captcha landed while we waited for fetchMu; do not pile a
+	if p.o.Now().Before(p.pausedUntil) {
+		// A rate limit landed while we waited for fetchGate; do not pile a
 		// second attempt onto it.
-		until := p.captcha
+		until := p.pausedUntil
 		p.mu.Unlock()
-		return fmt.Errorf("credpool: captcha cooldown until %s: %w", until.Format(time.Kitchen), &provider.CaptchaRequiredError{})
+		return fmt.Errorf("credpool: rate limit cooldown until %s: %w", until.Format(time.Kitchen), provider.ErrRateLimited)
 	}
 	for {
 		s := p.slots[id]
-		if p.usable(s) { // someone already fetched a slot we can use while we waited for fetchMu
+		if p.usable(s) { // someone already fetched a slot we can use while we waited for fetchGate
 			p.mu.Unlock()
 			return nil
 		}
@@ -328,19 +328,20 @@ func (p *Pool) fetchInto(ctx context.Context, id int) error {
 	cred, err := p.fetch(ctx, p.linkFor(id))
 	p.lastFetch = p.o.Now()
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if err != nil {
 		p.lastErr = err
-		if provider.IsCaptcha(err) {
-			p.captcha = p.o.Now().Add(p.o.CaptchaCooldown)
+		if errors.Is(err, provider.ErrRateLimited) {
+			p.pausedUntil = p.o.Now().Add(p.o.RefreshCooldown)
 		}
+		p.mu.Unlock()
 		return err
 	}
 	if cred.FetchedAt.IsZero() {
 		cred.FetchedAt = p.o.Now()
 	}
 	p.slots[id] = &slot{cred: cred, valid: true, active: map[int]bool{}}
-	p.o.Logf("credpool: slot %d refreshed from %s (%d relays)", id, shortLink(cred.Link), len(cred.Relays))
+	p.mu.Unlock()
+	p.o.Logf("credpool: slot %d refreshed (%d relays)", id, len(cred.Relays))
 	return nil
 }
 
@@ -358,23 +359,22 @@ func (p *Pool) Failed(l *Lease, err error) {
 	if l == nil || l.s == nil {
 		return
 	}
+	reason := ""
 	p.mu.Lock()
 	switch {
 	case relay.IsQuotaError(err):
-		// VK's quota is per credential (per anonymous TURN username): ~20
-		// allocations, measured 2026-09-14. A 486 means this credential is
-		// full, so the worker moves to a fresh slot which fetches another
-		// credential; the call link itself is not limited (60 allocations
-		// on one link via 3 credentials confirmed).
 		l.s.saturated = true
-		p.o.Logf("credpool: slot %d saturated (credential at its ~20 allocation quota)", l.Slot)
+		reason = "at quota"
 	case relay.IsAuthError(err):
 		l.s.valid = false
-		p.o.Logf("credpool: slot %d invalidated (%v)", l.Slot, err)
+		reason = "invalidated"
 	}
 	p.lastErr = err
+	delete(l.s.active, l.Index)
 	p.mu.Unlock()
-	p.Release(l)
+	if reason != "" {
+		p.o.Logf("credpool: slot %d %s", l.Slot, reason)
+	}
 }
 
 // FailedRelay marks the specific relay this lease rode as degraded (lossy or
@@ -393,16 +393,18 @@ func (p *Pool) FailedRelay(l *Lease) {
 	p.mu.Lock()
 	if url != "" {
 		p.badRelays[url] = p.o.Now().Add(p.o.RelayCooldown)
-		p.o.Logf("credpool: relay %s cooled for %v (degraded)", url, p.o.RelayCooldown)
 	}
+	delete(l.s.active, l.Index)
 	p.mu.Unlock()
-	p.Release(l)
+	if url != "" {
+		p.o.Logf("credpool: relay cooled for %v", p.o.RelayCooldown)
+	}
 }
 
 func (p *Pool) Stats() Stats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	st := Stats{Slots: len(p.slots), CaptchaUntil: p.captcha}
+	st := Stats{Slots: len(p.slots), RefreshPausedUntil: p.pausedUntil}
 	for _, s := range p.slots {
 		st.Active += len(s.active)
 	}
