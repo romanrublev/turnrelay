@@ -76,16 +76,17 @@ func Listen(ctx context.Context, cfg ListenConfig) (*Instance, error) {
 	inst.wg.Add(2)
 	go func() {
 		defer inst.wg.Done()
+		defer l.Close()
 		for {
 			c, err := l.Accept(ctx)
 			if err != nil {
 				return
 			}
-			go func() {
+			inst.wg.Go(func() {
 				if err := m.Handle(ctx, c); err != nil && ctx.Err() == nil {
 					cfg.Logf("mux: allocation from %s ended: %v", c.RemoteAddr(), err)
 				}
-			}()
+			})
 		}
 	}()
 	go func() {

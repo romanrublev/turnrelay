@@ -38,7 +38,7 @@ func (o *ServerOptions) defaults() {
 	if o.MaxStreams == 0 {
 		o.MaxStreams = 256
 	}
-	if o.UDPTimeout == 0 {
+	if o.UDPTimeout <= 0 {
 		o.UDPTimeout = 60 * time.Second
 	}
 	if o.Resolver == nil {
@@ -65,6 +65,9 @@ type Server struct {
 	assocs  map[string]*assoc
 	once    sync.Once
 	closed  chan struct{}
+	running sync.WaitGroup
+	workers sync.WaitGroup
+	started bool // protected by amu
 }
 
 // maxAssocCache bounds the per-association resolve cache so a client naming
@@ -72,21 +75,22 @@ type Server struct {
 const maxAssocCache = 512
 
 type assoc struct {
-	peer  net.Addr
-	id    uint16
-	pc    net.PacketConn
-	last  atomic.Int64
-	out   chan udpItem              // datagrams awaiting resolve and forward
-	cache map[string]netip.AddrPort // dest.String() -> checked target; only the send goroutine touches it
-	done  chan struct{}
-	once  sync.Once
+	peer   net.Addr
+	id     uint16
+	pc     net.PacketConn
+	last   atomic.Int64
+	out    chan udpItem              // datagrams awaiting resolve and forward
+	cache  map[string]netip.AddrPort // dest.String() -> checked target; only the send goroutine touches it
+	done   <-chan struct{}
+	cancel context.CancelFunc
+	once   sync.Once
 }
 
 // stop closes the association's socket and signals its goroutines to exit,
 // exactly once.
 func (a *assoc) stop() {
 	a.once.Do(func() {
-		close(a.done)
+		a.cancel()
 		_ = a.pc.Close()
 	})
 }
@@ -126,7 +130,7 @@ func NewServer(pc net.PacketConn, o ServerOptions) *Server {
 	return s
 }
 
-func (s *Server) Close() error {
+func (s *Server) shutdown() {
 	s.once.Do(func() {
 		close(s.closed)
 		if s.udpPipe != nil {
@@ -137,32 +141,56 @@ func (s *Server) Close() error {
 		for _, a := range s.assocs {
 			a.stop()
 		}
+		clear(s.assocs)
 		s.amu.Unlock()
 	})
+}
+
+func (s *Server) Close() error {
+	s.shutdown()
+	s.running.Wait()
 	return nil
 }
 
-// Serve blocks until ctx ends or the pipe fails.
+// Serve blocks until ctx ends or the pipe fails. Shutdown joins the
+// sessions, their streams, and both workers of each UDP association.
 func (s *Server) Serve(ctx context.Context) error {
-	// Adaptive block FEC wraps the pipe; kcp-go's own FEC is off (0,0).
+	// Register under the same lock as shutdown's final association sweep.
+	s.amu.Lock()
+	select {
+	case <-s.closed:
+		s.amu.Unlock()
+		return net.ErrClosed
+	default:
+	}
+	if s.started {
+		s.amu.Unlock()
+		return errors.New("exit: already serving")
+	}
+	s.started = true
+	s.running.Add(1)
+	s.amu.Unlock()
+	defer s.running.Done()
+
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(ctx, s.shutdown)
 	pipe := newFECConn(s.demux.KCP(), s.demux.LossRate)
 	ln, err := kcp.ServeConn(nil, 0, 0, pipe)
+	defer func() {
+		stop()
+		cancel()
+		s.shutdown()
+		_ = pipe.Close()
+		if ln != nil {
+			_ = ln.Close()
+		}
+		s.workers.Wait()
+	}()
 	if err != nil {
 		return err
 	}
-	go func() {
-		select {
-		case <-ctx.Done():
-		case <-s.closed:
-		}
-		_ = ln.Close()
-		// Stop the UDP side too: serveUDP blocks on the demux's UDP
-		// ReadFrom, which only unblocks when the demux closes. Close is
-		// sync.Once-guarded, so this is safe even if the caller also
-		// calls Server.Close directly.
-		_ = s.Close()
-	}()
-	go s.serveUDP(ctx)
+	s.workers.Go(func() { s.serveUDP(ctx) })
+	s.workers.Go(func() { s.reapAssocs(ctx) })
 	for {
 		ks, err := ln.AcceptKCP()
 		if err != nil {
@@ -172,7 +200,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			return err
 		}
 		tuneKCP(ks)
-		go s.serveSession(ctx, ks)
+		s.workers.Go(func() { s.serveSession(ctx, ks) })
 	}
 }
 
@@ -182,7 +210,11 @@ func (s *Server) serveSession(ctx context.Context, ks *kcp.UDPSession) {
 	if err != nil {
 		return
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	var handlers sync.WaitGroup
+	defer handlers.Wait()
 	defer sess.Close()
+	defer cancel()
 	var streams atomic.Int32
 	var capLogged bool
 	for {
@@ -199,10 +231,10 @@ func (s *Server) serveSession(ctx context.Context, ks *kcp.UDPSession) {
 			continue
 		}
 		streams.Add(1)
-		go func() {
+		handlers.Go(func() {
 			defer streams.Add(-1)
 			s.handleStream(ctx, st)
-		}()
+		})
 	}
 }
 
@@ -261,7 +293,6 @@ func isPrivate(ip netip.Addr) bool {
 // serveUDP reads UDP frames from every session and forwards them from a
 // per-(session, assoc) socket; replies go back as frames to that session.
 func (s *Server) serveUDP(ctx context.Context) {
-	go s.reapAssocs(ctx)
 	s.udpPipe.receiveUDP(s.useq, func(peer net.Addr, id uint16, dest M.Socksaddr) (uint64, chan udpItem) {
 		a, err := s.assocFor(ctx, peer, id, s.udpPipe)
 		if err != nil {
@@ -280,17 +311,18 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 	key := assocKey(peer, id)
 	s.amu.Lock()
 	defer s.amu.Unlock()
-	if a, ok := s.assocs[key]; ok {
-		return a, nil
-	}
-	// Do not create a new association once the server is closing: Close's
-	// one-shot stop-loop over s.assocs may already have passed, and a new
-	// association's reply goroutine would then never be told to exit. Both
-	// this check and Close's stop-loop run under s.amu, so they serialise.
 	select {
 	case <-s.closed:
 		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	default:
+	}
+	if !s.hasSession(peer) {
+		return nil, net.ErrClosed
+	}
+	if a, ok := s.assocs[key]; ok {
+		return a, nil
 	}
 	bind := ":0"
 	if s.o.Bind != "" {
@@ -300,11 +332,20 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 	if err != nil {
 		return nil, err
 	}
-	a := &assoc{peer: peer, id: id, pc: pc, out: make(chan udpItem, 256), cache: map[string]netip.AddrPort{}, done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(ctx)
+	a := &assoc{peer: peer, id: id, pc: pc, out: make(chan udpItem, 256), cache: map[string]netip.AddrPort{}, done: ctx.Done(), cancel: cancel}
 	a.last.Store(time.Now().UnixNano())
 	s.assocs[key] = a
 	// reply reader: datagrams from the outbound socket back to the client
-	go func() {
+	s.workers.Go(func() {
+		defer func() {
+			a.stop()
+			s.amu.Lock()
+			if s.assocs[key] == a {
+				delete(s.assocs, key)
+			}
+			s.amu.Unlock()
+		}()
 		rb := make([]byte, 65535)
 		for {
 			n, from, err := pc.ReadFrom(rb)
@@ -321,10 +362,10 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 			seq := s.useq.next(flowID(id, peer.String(), saddr.String()))
 			_, _ = udp.WriteTo(prependSeq(seq, frame), peer)
 		}
-	}()
+	})
 	// sender: resolve (off the shared read loop, with a per-association cache)
 	// and forward each queued datagram
-	go func() {
+	s.workers.Go(func() {
 		for {
 			select {
 			case <-a.done:
@@ -340,12 +381,19 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 				_, _ = a.pc.WriteTo(it.payload, net.UDPAddrFromAddrPort(target))
 			}
 		}
-	}()
+	})
 	return a, nil
 }
 
+// A mux session spans KCP reconnects and intervals without a live
+// allocation. Raw PacketConns expose no session lifetime, so use idle expiry.
+func (s *Server) hasSession(peer net.Addr) bool {
+	sessions, ok := s.demux.pc.(interface{ HasSession(net.Addr) bool })
+	return !ok || sessions.HasSession(peer)
+}
+
 func (s *Server) reapAssocs(ctx context.Context) {
-	t := time.NewTicker(s.o.UDPTimeout / 2)
+	t := time.NewTicker(max(time.Nanosecond, min(time.Second, s.o.UDPTimeout/2)))
 	defer t.Stop()
 	for {
 		select {
@@ -356,7 +404,7 @@ func (s *Server) reapAssocs(ctx context.Context) {
 		case now := <-t.C:
 			s.amu.Lock()
 			for key, a := range s.assocs {
-				if now.UnixNano()-a.last.Load() > int64(s.o.UDPTimeout) {
+				if now.UnixNano()-a.last.Load() > int64(s.o.UDPTimeout) || !s.hasSession(a.peer) {
 					a.stop()
 					delete(s.assocs, key)
 				}
