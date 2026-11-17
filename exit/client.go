@@ -45,16 +45,15 @@ type Client struct {
 	assocs map[uint16]*clientAssoc
 	next   uint16
 
-	closed chan struct{}
-	once   sync.Once
-	wg     sync.WaitGroup
+	once sync.Once
+	wg   sync.WaitGroup
 }
 
 func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
 	if o.Logf == nil {
 		o.Logf = func(string, ...any) {}
 	}
-	c := &Client{pipe: pipe, server: server, demux: NewDemux(pipe), o: o, assocs: map[uint16]*clientAssoc{}, closed: make(chan struct{})}
+	c := &Client{pipe: pipe, server: server, demux: NewDemux(pipe), o: o, assocs: map[uint16]*clientAssoc{}}
 	// FEC-protect the UDP passthrough too (adaptive block FEC, short flush for
 	// real-time), so datagram apps get the same loss recovery as the KCP path.
 	c.udpPipe = newRealtimeFECConn(c.demux.UDP(), c.demux.LossRate)
@@ -66,10 +65,6 @@ func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
 
 func (c *Client) Close() error {
 	c.once.Do(func() {
-		c.amu.Lock()
-		close(c.closed)
-		clear(c.assocs)
-		c.amu.Unlock()
 		// Interrupt any blocked pipe writes before waiting on KCP senders.
 		_ = c.demux.Close()
 		c.mu.Lock()
@@ -97,7 +92,7 @@ func (c *Client) session() (*smux.Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	select {
-	case <-c.closed:
+	case <-c.demux.done:
 		return nil, net.ErrClosed
 	default:
 	}
@@ -135,6 +130,9 @@ func (c *Client) DialContext(ctx context.Context, network string, dest M.Socksad
 	if !strings.HasPrefix(network, "tcp") {
 		return nil, ErrNetwork
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sess, err := c.session()
 	if err != nil {
 		return nil, err
@@ -160,7 +158,7 @@ func (c *Client) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 	c.amu.Lock()
 	defer c.amu.Unlock()
 	select {
-	case <-c.closed:
+	case <-c.demux.done:
 		return nil, net.ErrClosed
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -192,6 +190,9 @@ func (c *Client) udpLoop() {
 		}
 		return flowID(id, from.String()), a.in
 	})
+	c.amu.Lock()
+	clear(c.assocs)
+	c.amu.Unlock()
 }
 
 type clientAssoc struct {
@@ -204,12 +205,20 @@ type clientAssoc struct {
 }
 
 func (a *clientAssoc) ReadFrom(b []byte) (int, net.Addr, error) {
+	// A queued packet must not win a select on an already closed socket.
+	select {
+	case <-a.done:
+		return 0, nil, net.ErrClosed
+	case <-a.c.demux.done:
+		return 0, nil, net.ErrClosed
+	default:
+	}
 	select {
 	case p := <-a.in:
 		return copy(b, p.payload), p.dest.UDPAddr(), nil
 	case <-a.done:
 		return 0, nil, net.ErrClosed
-	case <-a.c.closed:
+	case <-a.c.demux.done:
 		return 0, nil, net.ErrClosed
 	case <-a.dl.Done():
 		return 0, nil, os.ErrDeadlineExceeded
@@ -220,7 +229,7 @@ func (a *clientAssoc) WriteTo(b []byte, addr net.Addr) (int, error) {
 	select {
 	case <-a.done:
 		return 0, net.ErrClosed
-	case <-a.c.closed:
+	case <-a.c.demux.done:
 		return 0, net.ErrClosed
 	default:
 	}
