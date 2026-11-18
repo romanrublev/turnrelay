@@ -102,11 +102,11 @@ func TestReorderFlowsIndependent(t *testing.T) {
 // The sequencer numbers each flow independently and monotonically.
 func TestFlowSequencer(t *testing.T) {
 	s := newFlowSequencer()
-	if s.next(1) != 0 || s.next(1) != 1 || s.next(1) != 2 {
-		t.Fatal("flow 1 sequence not monotonic from 0")
-	}
-	if s.next(2) != 0 || s.next(2) != 1 {
-		t.Fatal("flow 2 sequence must be independent")
+	for i, flow := range []uint64{1, 1, 1, 2, 2} {
+		want := uint32(i % 3)
+		if got, err := s.next(flow); err != nil || got != want {
+			t.Fatalf("flow %d: want %d, got %d err=%v", flow, want, got, err)
+		}
 	}
 }
 
@@ -157,19 +157,49 @@ func TestReorderCapacityAndExpiry(t *testing.T) {
 	}
 }
 
-func TestSequenceSurvivesCapacity(t *testing.T) {
+func TestFlowReceiverRepeatedOverflow(t *testing.T) {
 	s := newFlowSequencer()
-	for i := range defaultMaxFlows {
-		s.next(uint64(i))
+	r := newReorderBuffer[int](defaultReleaseAfter)
+	for round := range 4 {
+		for i := range defaultMaxFlows + 1 {
+			flow := uint64(i)
+			n, err := s.next(flow)
+			if i == defaultMaxFlows {
+				if err != errFlowCapacity {
+					t.Fatalf("round %d overflow error: %v", round, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("round %d flow %d: %v", round, i, err)
+			}
+			out := r.push(flow, n, round, time.Now())
+			if len(out) != 1 || out[0] != round {
+				t.Fatalf("round %d flow %d seq %d was lost: %v", round, i, n, out)
+			}
+		}
+		if len(s.seq) != defaultMaxFlows || len(r.flows) != defaultMaxFlows {
+			t.Fatalf("round %d: sender=%d receiver=%d", round, len(s.seq), len(r.flows))
+		}
 	}
-	s.next(0)
-	s.next(defaultMaxFlows)
-	if got := s.next(0); got != 2 || len(s.seq) > defaultMaxFlows {
-		t.Fatalf("active seq=%d, entries=%d", got, len(s.seq))
+	now := time.Now().Add(2 * flowIdleTimeout)
+	s.prune(now)
+	r.flush(now)
+	if len(s.seq) != 0 || len(r.flows) != 0 {
+		t.Fatal("idle flows retained")
 	}
+	if n, err := s.next(defaultMaxFlows); err != nil || n != 0 {
+		t.Fatalf("flow after idle prune: seq=%d err=%v", n, err)
+	}
+}
 
-	s.prune(time.Now().Add(2 * flowIdleTimeout))
-	if len(s.seq) != 0 {
-		t.Fatal("idle sequence state retained")
+func TestOldSequenceDoesNotExtendReceiverLifetime(t *testing.T) {
+	r := newReorderBuffer[int](defaultReleaseAfter)
+	now := time.Now()
+	r.push(1, 0, 1, now)
+	r.push(1, 0, 1, now.Add(flowIdleTimeout/2))
+	r.flush(now.Add(flowIdleTimeout))
+	if len(r.flows) != 0 {
+		t.Fatal("duplicate kept receiver state alive")
 	}
 }

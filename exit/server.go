@@ -359,7 +359,10 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 			}
 			a.last.Store(time.Now().UnixNano())
 			// Stamp a per-flow sequence so the client reorders replies.
-			seq := s.useq.next(flowID(id, peer.String(), saddr.String()))
+			seq, err := s.useq.next(flowID(id, peer.String(), saddr.String()))
+			if err != nil {
+				continue // drop a new reply flow while the table is full
+			}
 			_, _ = udp.WriteTo(prependSeq(seq, frame), peer)
 		}
 	})
