@@ -71,3 +71,38 @@ func TestServerReleasesSilentGaps(t *testing.T) {
 	sendGap(t, u, server, 7, dests)
 	checkGap(t, u, dests, true)
 }
+
+func TestServerReleasesSilentGapsAcrossPeers(t *testing.T) {
+	server := startServer(t, ServerOptions{AllowPrivate: true})
+	dest := M.SocksaddrFromNet(udpEcho(t))
+	var peers [2]net.PacketConn
+	for i := range peers {
+		_, d := rawClient(t, server)
+		peers[i] = rawUDP(t, d)
+	}
+	for _, seq := range []uint32{0, 2} {
+		for i, peer := range peers {
+			frame, err := EncodeUDPFrame(7, dest, []byte{byte(i), byte(seq)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := peer.WriteTo(prependSeq(seq, frame), server); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	buf := make([]byte, 128)
+	for i, peer := range peers {
+		peer.SetReadDeadline(time.Now().Add(time.Second))
+		for _, want := range []byte{0, 2} {
+			n, _, err := peer.ReadFrom(buf)
+			if err != nil {
+				t.Fatalf("peer %d: %v", i, err)
+			}
+			id, src, payload, err := decodeReply(buf[:n])
+			if err != nil || id != 7 || src.String() != dest.String() || len(payload) != 2 || payload[0] != byte(i) || payload[1] != want {
+				t.Fatalf("peer %d expected seq %d, received id=%d src=%s payload=%v err=%v", i, want, id, src, payload, err)
+			}
+		}
+	}
+}

@@ -2,6 +2,7 @@ package exit
 
 import (
 	"encoding/binary"
+	"errors"
 	"hash/fnv"
 	"io"
 	"sync"
@@ -69,24 +70,19 @@ func newFlowSequencer() *flowSequencer {
 	return &flowSequencer{seq: make(map[uint64]flowSequence)}
 }
 
-func (s *flowSequencer) next(flow uint64) uint32 {
+var errFlowCapacity = errors.New("exit: UDP flow table full")
+
+func (s *flowSequencer) next(flow uint64) (uint32, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, ok := s.seq[flow]
 	if !ok && len(s.seq) >= defaultMaxFlows {
-		// Retire only the least recently used entry. Resetting the table
-		// would make every active receiver discard the restarted sequences.
-		var oldest uint64
-		var seen time.Time
-		for id, entry := range s.seq {
-			if seen.IsZero() || entry.seen.Before(seen) {
-				oldest, seen = id, entry.seen
-			}
-		}
-		delete(s.seq, oldest)
+		// A receiver still tracking an evicted flow would drop restarted
+		// sequence numbers. Only idle pruning can free a slot.
+		return 0, errFlowCapacity
 	}
 	s.seq[flow] = flowSequence{next: f.next + 1, seen: time.Now()}
-	return f.next
+	return f.next, nil
 }
 
 func (s *flowSequencer) prune(now time.Time) {
@@ -144,9 +140,8 @@ func (r *reorderBuffer[T]) push(flow uint64, seq uint32, payload T, now time.Tim
 		f = &reorderFlow[T]{expected: seq}
 		r.flows[flow] = f
 	}
-	f.lastSeen = now
-
 	if seq == f.expected {
+		f.lastSeen = now
 		out := []T{payload}
 		f.expected++
 		out = drainContiguous(f, out)
@@ -161,6 +156,7 @@ func (r *reorderBuffer[T]) push(flow uint64, seq uint32, payload T, now time.Tim
 	if _, dup := f.pending[seq]; dup {
 		return nil
 	}
+	f.lastSeen = now
 	if f.pending == nil {
 		f.pending = make(map[uint32]T)
 	}

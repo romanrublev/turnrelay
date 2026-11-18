@@ -239,7 +239,10 @@ func (a *clientAssoc) WriteTo(b []byte, addr net.Addr) (int, error) {
 		return 0, err
 	}
 	// Stamp a per-flow sequence so the server can reorder this conversation.
-	seq := a.c.useq.next(flowID(a.id, dest.String()))
+	seq, err := a.c.useq.next(flowID(a.id, dest.String()))
+	if err != nil {
+		return 0, err
+	}
 	if _, err := a.c.udpPipe.WriteTo(prependSeq(seq, frame), a.c.server); err != nil {
 		return 0, err
 	}

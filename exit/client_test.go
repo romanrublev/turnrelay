@@ -198,3 +198,24 @@ func TestClientKCPReplacementKeepsUDP(t *testing.T) {
 		}
 	}
 }
+
+func TestClientReportsFlowCapacity(t *testing.T) {
+	left, right := newLossyPair(0, 7)
+	c := NewClient(left, right.self, ClientOptions{})
+	defer c.Close()
+	a, err := c.ListenPacket(t.Context(), M.Socksaddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	dest := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 53}
+	key := flowID(a.(*clientAssoc).id, dest.String())
+	for i := range defaultMaxFlows {
+		if _, err := c.useq.next(key + uint64(i) + 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := a.WriteTo([]byte("overflow"), dest); n != 0 || !errors.Is(err, errFlowCapacity) {
+		t.Fatalf("WriteTo at capacity: n=%d err=%v", n, err)
+	}
+}
