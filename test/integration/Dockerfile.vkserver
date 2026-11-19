@@ -1,6 +1,5 @@
 # Unmodified upstream anton48/vk-turn-proxy server, branch add-server-srtp-layer,
-# pinned to the same commit as scripts/vps-setup.sh (VKPROXY_COMMIT) so the
-# lab and the VPS run the code this client was validated against.
+# pinned to the revision used by the interop lab.
 # Its go.mod asks for go 1.25.5; golang:1.26-alpine satisfies that.
 FROM golang:1.26-alpine AS build
 ARG VKPROXY_COMMIT=37d6607f5c8f3bc4c84595874c6dafa0f5b1d847
