@@ -1,45 +1,24 @@
-# Contributing
+# Contributing to TurnRelay Core
 
-[English](CONTRIBUTING.md) | [Русский](CONTRIBUTING.ru.md)
+[Русский](CONTRIBUTING.ru.md) · [Roadmap](ROADMAP.md)
 
+Use Go 1.27 with a working C toolchain for the race detector. Run commands
+from the repository root. Tests open loopback sockets. Do not put live
+credentials or third-party endpoints in tests, fixtures or logs.
 
-turnrelay is in beta and contributions are welcome.
+| Command | Scope |
+| --- | --- |
+| `make check` | Vet, race tests, core build, dependency boundary and manifest checks in all three modules |
+| `make xray` | Embedded Xray v26.11.9 and local peer |
+| `make xray-main` | Pinned Xray development snapshot, temporary adapter patch |
+| `make singbox check-latest` | Pinned and latest stable sing-box |
+| `make consumers` | Python 3, Git and Go. Tests checked-in package contents via an isolated file proxy. Stage new files before running. |
+| `make mihomo` | Build and link the Mihomo outbound package in a temporary module |
+| `make integration` | [Docker lab](test/integration/README.md), needs Linux TUN and container NET_ADMIN |
+| `make bench` / `make soak SOAK=2m` | Benchmarks and an optional [loopback run](docs/benchmarks.md) |
 
-## Ground rules
-
-- **Scope.** This is a censorship-circumvention transport for research and
-  personal use. Contributions should serve that; no account-farming,
-  captcha-solving-as-a-service, or mass-targeting tooling.
-- **Licensing.** The project is GPL-3.0. Only contribute code you can license
-  under GPL-3.0. Do not paste code from PolyForm-Noncommercial or other
-  incompatible sources; where you port from a GPL project, note it in a file
-  header and in `NOTICE`.
-
-## Development
-
-The tray needs a C compiler and, on Ubuntu, `libayatana-appindicator3-dev`
-and `pkg-config`.
-
-```bash
-make vet test build    # core and all three CLIs
-make singbox           # adapter with the pinned sing-box
-make check-app         # vet, race tests and build with release features
-make check-tray        # vet, race tests and build for the menu
-make check-latest      # external consumer with the latest stable sing-box
-```
-
-CI runs all four modules on Linux and macOS and repeats engine startup and
-shutdown ten times under the race detector. The external check needs access
-to the Go module proxy. It uses the local adapter and its published core
-dependency, ignoring the nested module's local replacements.
-
-- Tests run in-process against local stand-ins (a pion/turn server, obfs
-  servers) and never touch VK. Keep it that way; a live-VK test belongs in a
-  manual runbook, not `go test`.
-- New behaviour comes with a test. Match the surrounding style.
-
-## Reporting
-
-- Bugs and protocol changes (VK evolves its API - breakage there is common):
-  open an issue with the relevant log lines. Do not paste real call links,
-  credentials, or server IPs.
+Keep the core free of engine and device dependencies. Use a separate Go
+module for an engine. Prove real exchange, destination rejection and teardown
+before claiming support. Include a regression test for behavior changes.
+Keep module requirements and sums tidy and run `actionlint` for CI changes.
+Document wire changes and test both sides. Retain attribution in [NOTICE](NOTICE).

@@ -5,11 +5,10 @@ Licensed under the GNU General Public License v3.0 (see LICENSE).
 
 This project reuses ideas and, where noted in file headers, code from:
 
-- cacggghp/vk-turn-proxy (GPL-3.0): VK credential chain, TURN allocation flow.
+- cacggghp/vk-turn-proxy (GPL-3.0): TURN allocation flow and the 0.x credential chain.
 - anton48/vk-turn-proxy-ios (GPL-3.0; pkg/proxy/srtpwrap is MIT): DTLS-SRTP framing,
   credential pool policy, group hello and probe-echo control frames, the
-  captcha-free api.vk.me anonymous-join flow and the proof-of-work captcha
-  solver.
+  credential provider in the 0.x branch.
 - amurcanov/proxy-turn-vk-android (GPL-3.0): WDTT-WRAP-v1 envelope.
 
 No code from amurcanov/csqtt (PolyForm Noncommercial 1.0.0) is used.
@@ -17,3 +16,8 @@ No code from amurcanov/csqtt (PolyForm Noncommercial 1.0.0) is used.
 The sing-box lifecycle, connected UDP and association lifetime changes draw
 on the TurnRelay integration in PavelLizunov/sing-box-vpnctl (GPL-3.0),
 revision bf70c45e8759e328e250ba7eab6d61e4202005d0. See docs/vpnrouter-review.md.
+
+The v1 reliability work in exit/, mux/ and obfs/listener.go was informed
+by the same VPNRouter integration. The Go adapter in xray/ uses Xray-core
+(MPL-2.0) via public interfaces. Xray-core is a module dependency and is
+not vendored here. See docs/xray.md for the integration status.

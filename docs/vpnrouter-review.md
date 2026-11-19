@@ -26,7 +26,7 @@ options and regression tests in the [fork tree](https://github.com/PavelLizunov/
   results apply to that paired build. We did not test cross-version
   interoperability with those binaries.
 
-## Adopted in this change
+## First stage on 0.x
 
 | Area | Decision and evidence |
 |---|---|
@@ -37,27 +37,23 @@ options and regression tests in the [fork tree](https://github.com/PavelLizunov/
 
 These changes preserve the existing wire format and profile defaults.
 
-## Recommended next work
+## Core v1 follow-up
 
-The following findings are from source comparison. The acceptance checks
-describe future work and have not been run against the fork here.
+Local regression tests exercise the following changes. The implementation
+preserves the existing frame layout. It has not been tested against a
+separately built VPNRouter binary.
 
-| Priority | Downstream change | Local decision and acceptance check |
-|---|---|---|
-| 1 | KCP reconnects own separate FEC readers in `exit/client.go`, `demux.go` and `fecconn.go` | Port together. Our side close shuts down the shared demux. Close a replaced KCP reader, verify exactly one remains and keep an existing UDP socket exchanging data. |
-| 1 | Timer-driven delivery in `exit/reorder.go`, `client.go`, `server.go` and `fecconn.go` | Port on both ends. Our receive loops call `push` but do not schedule `flush`. Test a gap followed by silence, interleaved peers, idle cleanup and a full flow table. Preserve active sequence numbers. |
-| 1 | Server session ownership in `mux/server.go`, `exit/listen.go` and `exit/server.go` | Stop handlers on both sides of authentication, release UDP sockets at session end and wait for I/O before returning. Test idle shutdown and simultaneous sessions. Evaluate the fork's 256-association limit with actual workloads before adopting that value. |
-| 1 | Certificate verification and stricter options | Keep existing profiles readable. Design an explicit migration for unpinned exit profiles before requiring a fingerprint. Reject invalid IPs and ports early. Test existing WireGuard and exit profiles. |
-| 2 | Cancelable allocations and socket cleanup in `relay/relay.go`, `mux/worker.go` and `credpool/pool.go` | Evaluate cancellation during dial, allocation and shutdown separately. The fork uses a different Pion version and assumes static credentials. Exercise timeouts on local relays and test a single relay becoming available again. |
-| 2 | Listener cleanup in `obfs/listener.go` and `obfs/srtp.go` | Verify immediate source port reuse and bounded shutdown under pending writes before changing shared listener locking. |
-| 2 | Session replacement, deadlines and callback handling in the fork adapter, `pipe.go` and `mux/pool.go` | Benchmark against our existing handover logic. Exercise immediate restart, a quiet connection and an active stream. Avoid two independent restart mechanisms. |
-| 2 | UDP payload size checks in `exit/frame.go` | Derive the bound from our actual packet budget. Test the largest accepted payload and the first rejected byte for each address family. |
+| Area | Evidence |
+| --- | --- |
+| KCP replacement | [Client tests](../exit/client_test.go) force replacement, check the old FEC reader exits and continue UDP traffic. |
+| UDP reorder | [Gap tests](../exit/udp_gap_test.go) deliver after silence at both endpoints. [Capacity tests](../exit/reorder_test.go) cover sequence continuity. |
+| Session shutdown | [Mux tests](../mux/server_test.go) cover pre-authentication and active I/O. [Exit tests](../exit/shutdown_test.go) check session expiry, sockets, resolver cancellation and listener shutdown. |
+| Identity | [Profile tests](../singbox/options_test.go) require a pin for exit. [Handshake tests](../obfs/pinning_test.go) check matching and mismatched certificates. |
+| Cancellation | [Relay](../relay/relay_test.go) covers canceled setup and a silent server. [Pool](../credpool/pool_test.go) covers a blocked credential refresh. |
+| Source lifetime | [Entry tests](../obfs/persource_test.go) verify late cleanup cannot delete a replacement. |
+| Deadline and network changes | [Dialer](../dialer_test.go) covers blocked reads and writes, deadline changes and 100 start/stop cycles. The existing handover path stays in place. |
+| Payload budget | [Unit tests](../exit/frame_test.go) cover IPv4, IPv6 and domain boundaries. [Full-stack tests](../exit/integration_test.go) exercise IPv4 over the local relay. |
 
-## Keep separate
-
-Leave subscription formats, capability headers, topology management and
-platform-specific restart policies in VPNRouter and vpnctl. The library should
-expose stable Go APIs and observable lifecycle behavior. Replacing the whole
-adapter would drop existing modes and duplicate our pool management. The
-desktop profile still uses VK. Static desktop profiles would need a separate
-configuration change and migration tests.
+No fixed limit of 256 associations was imported. Host-level resource budgets,
+independent field trials and testing with upstream releases remain open.
+The 0.x application and provider login are outside the v1 library.

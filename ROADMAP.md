@@ -1,60 +1,36 @@
-# Roadmap
+# Path to v1.0.0
 
-[English](ROADMAP.md) | [Русский](ROADMAP.ru.md)
+[Русский](ROADMAP.ru.md) · [Compatibility](README.md#engine-support)
 
+The [October 0.x release](https://github.com/romanrublev/turnrelay/releases/tag/v0.7.0-beta)
+bundled applications. [VPNRouter](docs/vpnrouter-review.md) demonstrated a
+different use case by integrating a copy of the library. v1 targets hosts
+that want to import the transport as a Go dependency.
 
-`turnrelay` is in beta. This is where it is and where it is going. Order and
-scope may change.
+## Implemented on the development branch
 
-## Done
+- Fixed-peer Go API, owned sessions, credential callback, cancellable
+  readiness, explicit queue and packet limits.
+- [Embedded Xray prototype](docs/xray.md), external sing-box outbound,
+  independent module tests and a Mihomo link check.
+- [Regression coverage](docs/vpnrouter-review.md) for shutdown, reconnects,
+  packet budgets and reordering. [Local benchmark](docs/benchmarks.md) and
+  an opt-in soak test.
 
-**Core transport (library + CLI).**
+## Gates before stable tags
 
-- `turnrelay` Go library: N TURN allocations presented as one UDP dialer
-  (`DialContext`/`ListenPacket`), usable as a sing-box `N.Dialer`.
-- Obfuscation modes: `srtp` (DTLS-SRTP, the default), `wrap` (WDTT-style RTP
-  envelope), `dtls` (legacy).
-- Credential providers: `vk` (anonymous join of a VK call link, with the
-  captcha solved automatically) and `static` (fixed credentials for any relay,
-  e.g. self-hosted coturn).
-- Quota-aware credential pool: about 18 allocations per credential, automatic
-  re-fetch, cooldowns and a shared uplink queue.
-- `turnrelay-udp` CLI: a local UDP bridge that a WireGuard client points at,
-  so the transport works with sing-box (or any WireGuard client) today.
-- Server side: works with the unmodified upstream relay-side server; a docker
-  interop test and a VPS setup script are included.
-- Native sing-box outbound: a `turnrelay` outbound type, shipped as the
-  `github.com/romanrublev/turnrelay/singbox` module, so the config is a single
-  block and no separate `turnrelay-udp` process is needed. GUI clients and
-  custom sing-box builds register it. See `singbox/README.md`.
-- Proxy-exit server mode: `turnrelay-server` terminates the transport and
-  dials destinations itself (session-authenticated with a pre-shared
-  password, KCP+smux for TCP, framed datagrams for UDP), so WireGuard is
-  optional. The sing-box outbound gains `server_type: "exit"` (a normal
-  TCP+UDP outbound) and `turnrelay-proxy` is a local SOCKS5 front for any
-  other client.
-- System client for macOS and Linux, a separate tray and Apple Silicon Homebrew builds.
-- sing-box 1.14.10 lifecycle support, connected exit UDP sockets and an
-  external consumer check.
-- Adaptive block recovery and per-flow UDP reordering.
+- [ ] Repeat builds and race tests on Linux and macOS from a clean checkout.
+- [ ] Complete a 24-hour soak with no sustained resource growth. Profile CPU,
+      RSS and recovery on independent TURN hosts under loss and jitter.
+      Investigate any reproducible throughput or p95 regression above 5%.
+- [ ] Verify mixed-version behavior and budget limits with an independent
+      integrator. Review callbacks, memory bounds and the public API.
+- [ ] Review module versions, licenses, provenance and release notes.
+      Validate the candidate root module first and re-test consumers with
+      published version requirements before tagging each adapter.
+- [ ] Document a rollback to 0.x. Release the core as `v1.0.0` only after
+      these checks. Use separate module tags such as `singbox/v1.0.0`.
+      Xray may remain experimental with its own `xray/v0.x.y` tags.
 
-## Next
-
-Prioritize session shutdown, delivery after quiet intervals and compatibility
-testing across upgrades. The [VPNRouter review](docs/vpnrouter-review.md)
-lists candidate changes and acceptance checks. Upstream inclusion remains an
-[open proposal](https://github.com/SagerNet/sing-box/issues/4534).
-
-## Later
-
-- **More obfuscation interop.** Verified interop for `wrap` against the WDTT
-  and FreeTurn server families; a CSQTT (RTP/VKQUIC) mode.
-- **More credential carriers.** The transport is not VK-specific. Other
-  WebRTC call services with whitelisted relays can be added as providers.
-- **Xray transport.** The same dialer for Xray-core, if maintainers are
-  receptive.
-
-## Non-goals
-
-- No plaintext / no-obfuscation mode - it gets accounts banned.
-- No captcha-solving service or account farming.
+Upstream Xray acceptance is a separate milestone. Discuss the proposal
+with maintainers before sending code. No upstream submission has been made.

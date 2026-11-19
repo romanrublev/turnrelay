@@ -77,8 +77,8 @@ use `core.Dial(flowCtx, v, xnet.DestinationFromAddr(peer))` with
   interruptible Xray links. Call `v.Close()` at shutdown, or close the handler
   explicitly if removing it from the manager.
 - Send one nonempty datagram per Xray buffer. With `core.Dial`, keep each
-  write within both the path MTU (including transport overhead) and Xray's
-  8192-byte buffer. Xray splits larger writes before dispatch. Read with
+  write within the core budget of 1400 bytes and the path MTU after overhead.
+  Xray also has an 8192-byte buffer. Xray splits larger writes before dispatch. Read with
   enough space for the whole datagram. The adapter adds no framing.
 
 ## Verify

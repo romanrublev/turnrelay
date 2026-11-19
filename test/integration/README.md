@@ -68,5 +68,4 @@ environment, e.g. `docker compose run --rm -e CONNS=8 client`. `CONNS=8
 ./run.sh` passes the same value to both the client and the group check.
 
 The upstream server is built from a pinned commit (`VKPROXY_COMMIT` in
-`Dockerfile.vkserver`, the same one `scripts/vps-setup.sh` installs on the
-VPS).
+`Dockerfile.vkserver`).
