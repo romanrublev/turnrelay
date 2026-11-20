@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><title>TurnRelay</title>
+  <rect width="256" height="256" rx="54" fill="#081625"/>
+  <g transform="translate(37 44)" fill="none" stroke-width="17" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 30h33q13 0 23 10l63 68q10 10 23 10h10" stroke="#62abff"/>
+    <path d="M14 138h33q13 0 23-10l63-68q10-10 23-10h10" stroke="#47dbc2"/>
+    <circle cx="101" cy="84" r="19" fill="#081625" stroke="#edf9ff" stroke-width="11"/>
+  </g>
+  </svg>
