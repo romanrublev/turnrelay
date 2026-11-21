@@ -25,6 +25,9 @@ type ServerOptions struct {
 	// Password is required: an allocation must present a valid auth frame
 	// after its hello or it is closed.
 	Password string
+	// AllocationIdleTimeout closes an authenticated allocation after this
+	// long without an inbound frame, including probes. Defaults to 90s.
+	AllocationIdleTimeout time.Duration
 	// ZombieAfter drops a session that has had no live allocation for this
 	// long (default 120s).
 	ZombieAfter   time.Duration
@@ -34,6 +37,9 @@ type ServerOptions struct {
 }
 
 func (o *ServerOptions) defaults() {
+	if o.AllocationIdleTimeout <= 0 {
+		o.AllocationIdleTimeout = 90 * time.Second // three default hello intervals
+	}
 	if o.ZombieAfter == 0 {
 		o.ZombieAfter = 120 * time.Second
 	}
@@ -189,6 +195,11 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 
+	// A lost SRTP peer need not send a close notification. Cancel both
+	// directions even if the reader is parked on a full uplink queue.
+	// Handle owns the connection and releases its source on return.
+	idle := time.AfterFunc(s.o.AllocationIdleTimeout, cancel)
+	defer idle.Stop()
 	sess := s.join(SessionAddr(session))
 	defer s.leave(sess)
 	errCh := make(chan error, 2)
@@ -201,6 +212,11 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 				errCh <- nil
 				return
 			case pkt := <-sess.down:
+				if wctx.Err() != nil {
+					s.requeue(sess, pkt)
+					errCh <- nil
+					return
+				}
 				if _, err := conn.Write(pkt); err != nil {
 					s.requeue(sess, pkt)
 					errCh <- err
@@ -222,6 +238,7 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 			if n == 0 {
 				continue
 			}
+			idle.Reset(s.o.AllocationIdleTimeout)
 			if IsControl(rbuf[:n]) {
 				if _, ok := ParseProbe(rbuf[:n]); ok {
 					_, _ = conn.Write(rbuf[:n])

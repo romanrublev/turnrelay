@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/romanrublev/turnrelay/mux"
+	"github.com/romanrublev/turnrelay/obfs"
 )
 
 // allocConn is the client end of one fake allocation: hello+auth already
@@ -323,4 +324,75 @@ func TestSessionLifetimeAcrossHandover(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestServerExpiresLostSRTPAllocation(t *testing.T) {
+	listener, err := obfs.Listen(obfs.ModeSRTP, "127.0.0.1:0", obfs.ListenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	w, err := obfs.New(obfs.ModeSRTP, obfs.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const idle = 200 * time.Millisecond
+	s := mux.NewServer(mux.ServerOptions{Password: "pw", AllocationIdleTimeout: idle})
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	id := mux.SessionAddr{1}
+	connect := func(address string) (net.PacketConn, net.Conn, <-chan error) {
+		t.Helper()
+		raw, err := net.ListenPacket("udp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { raw.Close() })
+		client, err := w.Client(ctx, raw, listener.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { client.Close() })
+		server, err := listener.Accept(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- s.Handle(ctx, server) }()
+		for _, frame := range [][]byte{mux.EncodeHello(id), mux.EncodeAuth(mux.AuthTag("pw", id))} {
+			if _, err := client.Write(frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return raw, client, done
+	}
+	probe := func(client net.Conn) {
+		t.Helper()
+		frame := mux.EncodeProbe(1)
+		if _, err := client.Write(frame); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 64)
+		_ = client.SetReadDeadline(time.Now().Add(time.Second))
+		n, err := client.Read(buf)
+		if err != nil || !bytes.Equal(buf[:n], frame) {
+			t.Fatalf("probe echo %x, err %v", buf[:n], err)
+		}
+	}
+	raw, client, done := connect("127.0.0.1:0")
+	for i := 0; i < 4; i++ {
+		probe(client)
+		time.Sleep(idle / 3)
+	}
+	source := raw.LocalAddr().String()
+	raw.Close() // Lose the peer without a DTLS close notification.
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("authenticated handler survived peer loss")
+	}
+	// Reusing the same source requires Close to release its demux entry.
+	_, replacement, _ := connect(source)
+	probe(replacement)
 }
