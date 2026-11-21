@@ -25,7 +25,10 @@ type ListenConfig struct {
 	Cert        *tls.Certificate
 	Server      ServerOptions
 	ZombieAfter time.Duration
-	Logf        func(string, ...any)
+	// AllocationIdleTimeout bounds silence on each authenticated allocation
+	// independently of the session's ZombieAfter grace period. Defaults to 90s.
+	AllocationIdleTimeout time.Duration
+	Logf                  func(string, ...any)
 }
 
 // Instance is a running exit server: obfs listener, server mux and exit
@@ -69,7 +72,10 @@ func Listen(ctx context.Context, cfg ListenConfig) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := mux.NewServer(mux.ServerOptions{Password: cfg.Password, ZombieAfter: cfg.ZombieAfter, Logf: cfg.Logf})
+	m := mux.NewServer(mux.ServerOptions{
+		Password: cfg.Password, ZombieAfter: cfg.ZombieAfter, Logf: cfg.Logf,
+		AllocationIdleTimeout: cfg.AllocationIdleTimeout,
+	})
 	s := NewServer(m.PacketConn(), cfg.Server)
 	ctx, cancel := context.WithCancel(ctx)
 	inst := &Instance{l: l, m: m, s: s, cancel: cancel}
