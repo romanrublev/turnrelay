@@ -50,6 +50,7 @@ func (staticCreds) FailedRelay(*credpool.Lease)   {}
 // every payload write fails, the way a conn over a dead allocation would.
 type echoConn struct {
 	failPayload bool
+	failGate    <-chan struct{}
 	failed      atomic.Int32
 	in          chan []byte
 	done        chan struct{}
@@ -71,6 +72,13 @@ func (c *echoConn) Write(b []byte) (int, error) {
 		return len(b), nil
 	}
 	if !IsControl(b) && c.failPayload {
+		if c.failGate != nil {
+			select {
+			case <-c.failGate:
+			case <-c.done:
+				return 0, net.ErrClosed
+			}
+		}
 		c.failed.Add(1)
 		return 0, errors.New("echoConn: write failed")
 	}
@@ -108,8 +116,9 @@ func (c *echoConn) SetWriteDeadline(time.Time) error  { return nil }
 // echoWrapper skips the real handshake and returns echoConns; the first
 // one it hands out fails every payload write.
 type echoWrapper struct {
-	mu    sync.Mutex
-	conns []*echoConn
+	mu       sync.Mutex
+	conns    []*echoConn
+	failGate <-chan struct{}
 }
 
 func (w *echoWrapper) Client(_ context.Context, underlay net.PacketConn, _ net.Addr) (net.Conn, error) {
@@ -117,6 +126,7 @@ func (w *echoWrapper) Client(_ context.Context, underlay net.PacketConn, _ net.A
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	c := newEchoConn(len(w.conns) == 0)
+	c.failGate = w.failGate
 	w.conns = append(w.conns, c)
 	return c, nil
 }
@@ -131,10 +141,43 @@ func (w *echoWrapper) failedWrites() int {
 	return n
 }
 
-// TestUplinkPacketSurvivesWorkerDeath: a worker whose conn fails a payload
-// write must hand that packet back to the queue (blocking while the queue
-// is full, which UplinkQueue: 1 makes the common state) so the other
-// worker carries it. Every packet written must come back.
+func TestSingleWorkerRestartsWithFullUplink(t *testing.T) {
+	ts := turntest.Start(t)
+	gate := make(chan struct{})
+	w := &echoWrapper{failGate: gate}
+	p := New(Options{
+		Workers: 1, Peer: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, Wrapper: w,
+		Creds:   staticCreds{provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}}},
+		TURNUDP: true, UplinkQueue: 1, BackoffMin: 10 * time.Millisecond,
+		HealthProbeInterval: 10 * time.Millisecond, ProbeInterval: 100 * time.Millisecond,
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	defer p.Close()
+	p.Start(ctx)
+	// The second write fills the only slot after the sole worker takes
+	// the first payload. Probes continue to succeed throughout the failure.
+	for _, pkt := range []string{"first", "second"} {
+		if err := p.Write(ctx, []byte(pkt)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(gate)
+	want := map[string]bool{"first": true, "second": true}
+	for len(want) > 0 {
+		pkt, err := p.Read(ctx)
+		if err != nil || !want[string(pkt)] {
+			t.Fatalf("read %q, err %v, missing %v, stats %+v", pkt, err, want, p.Stats())
+		}
+		delete(want, string(pkt))
+	}
+	if w.failedWrites() != 1 || p.Stats().Restarts != 1 {
+		t.Fatalf("failed writes %d, stats %+v", w.failedWrites(), p.Stats())
+	}
+}
+
+// A single failed payload write should reach the other worker through
+// the retry queue even under uplink pressure.
 func TestUplinkPacketSurvivesWorkerDeath(t *testing.T) {
 	ts := turntest.Start(t)
 	w := &echoWrapper{}

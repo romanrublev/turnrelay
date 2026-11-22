@@ -129,6 +129,7 @@ type Pool struct {
 	session    [16]byte
 	authTag    []byte // nil when Options.Password is empty
 	up         chan []byte
+	retry      chan []byte
 	down       chan []byte
 	handshakes chan struct{}
 	active     atomic.Int32
@@ -152,7 +153,7 @@ type Pool struct {
 func New(o Options) *Pool {
 	o.defaults()
 	p := &Pool{o: o, up: make(chan []byte, o.UplinkQueue), down: make(chan []byte, o.DownlinkQueue),
-		handshakes: make(chan struct{}, o.HandshakeSlots), closed: make(chan struct{})}
+		retry: make(chan []byte, o.Workers), handshakes: make(chan struct{}, o.HandshakeSlots), closed: make(chan struct{})}
 	_, _ = rand.Read(p.session[:])
 	if o.Password != "" {
 		p.authTag = AuthTag(o.Password, p.session)
@@ -351,15 +352,13 @@ func (p *Pool) Write(ctx context.Context, b []byte) error {
 	}
 }
 
-// requeue puts a datagram a dying worker could not carry back on the
-// uplink queue so another worker sends it. It blocks while the queue is
-// full: the queue is the only place a datagram may wait, never the floor.
-// Only pool shutdown (ctx or Close) lets it give up.
-func (p *Pool) requeue(ctx context.Context, pkt []byte) {
+// Reserve one retry slot per worker outside the caller's uplink queue.
+// Never wait for capacity here. A dying worker can be the only consumer.
+// Drop the datagram if all retry slots are already occupied.
+func (p *Pool) requeue(pkt []byte) {
 	select {
-	case p.up <- pkt:
-	case <-ctx.Done():
-	case <-p.closed:
+	case p.retry <- pkt:
+	default:
 	}
 }
 

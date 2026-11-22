@@ -231,6 +231,7 @@ control messages. A worker restarts after 120 seconds without incoming data.
 | TURN 401 or stale nonce | Invalidate credentials and refresh |
 | Handshake timeout | Restart worker with backoff |
 | Full uplink queue | Wait until there is capacity, the write deadline expires or the session closes |
+| Worker payload write failure | Restart the worker and retry the datagram at most once. The shared retry queue holds one slot per worker. A full retry queue or a second write failure drops the datagram. |
 | No active workers | Queued writes can still succeed. Use `WaitReady` and an application-level reply to test reachability. |
 
 Worker backoff: 2 s after the first failure, doubling to a cap of 60 s, with
