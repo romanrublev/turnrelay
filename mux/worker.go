@@ -219,27 +219,31 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	// uplink: steal from the shared queue
 	go func() {
 		for {
+			var pkt []byte
+			var retry bool
 			select {
 			case <-wctx.Done():
 				errCh <- nil
 				return
-			case pkt := <-p.up:
-				// Teardown raced the steal: this conn is dead or dying and a
-				// write could "succeed" into a gone allocation. Hand the
-				// packet back for a live worker instead.
-				if wctx.Err() != nil {
-					p.requeue(ctx, pkt)
-					errCh <- nil
-					return
+			case pkt = <-p.up:
+			case pkt = <-p.retry:
+				retry = true
+			}
+			// Teardown raced the steal. Leave the packet for a live worker.
+			if wctx.Err() != nil {
+				p.requeue(pkt)
+				errCh <- nil
+				return
+			}
+			uplinkWrite.begin(time.Now())
+			_, err := conn.Write(pkt)
+			uplinkWrite.end()
+			if err != nil {
+				if !retry {
+					p.requeue(pkt)
 				}
-				uplinkWrite.begin(time.Now())
-				_, err := conn.Write(pkt)
-				uplinkWrite.end()
-				if err != nil {
-					p.requeue(ctx, pkt)
-					errCh <- err
-					return
-				}
+				errCh <- err
+				return
 			}
 		}
 	}()
