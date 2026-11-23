@@ -100,6 +100,10 @@ func (s *Server) Close() error {
 		s.stop()
 		s.mu.Unlock()
 		s.handlers.Wait()
+		// An admitted handler could still join while shutdown was in progress.
+		s.mu.Lock()
+		clear(s.sessions)
+		s.mu.Unlock()
 	})
 	return nil
 }
@@ -283,6 +287,9 @@ type serverPacketConn struct {
 }
 
 func (p *serverPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	if p.s.lifetime.Err() != nil {
+		return 0, nil, net.ErrClosed
+	}
 	select {
 	case pkt := <-p.s.up:
 		return copy(b, pkt.b), pkt.addr, nil
@@ -294,6 +301,9 @@ func (p *serverPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (p *serverPacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	if p.s.lifetime.Err() != nil {
+		return 0, net.ErrClosed
+	}
 	if len(b) == 0 || len(b) > MaxPayload {
 		return 0, ErrDatagramSize
 	}
