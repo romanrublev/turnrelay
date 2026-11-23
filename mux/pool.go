@@ -329,9 +329,6 @@ func (p *Pool) Close() {
 // queue slot and the closed signal, so a Write after Close could still
 // "succeed" into a queue nobody drains.
 func (p *Pool) Write(ctx context.Context, b []byte) error {
-	if len(b) == 0 || len(b) > MaxPayload {
-		return ErrDatagramSize
-	}
 	select {
 	case <-p.closed:
 		return net.ErrClosed
@@ -339,6 +336,9 @@ func (p *Pool) Write(ctx context.Context, b []byte) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(b) == 0 || len(b) > MaxPayload {
+		return ErrDatagramSize
 	}
 	pkt := make([]byte, len(b))
 	copy(pkt, b)
@@ -363,6 +363,15 @@ func (p *Pool) requeue(pkt []byte) {
 }
 
 func (p *Pool) Read(ctx context.Context) ([]byte, error) {
+	// Already canceled reads must leave queued data for a live reader.
+	select {
+	case <-p.closed:
+		return nil, net.ErrClosed
+	default:
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	select {
 	case pkt := <-p.down:
 		return pkt, nil
