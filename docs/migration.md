@@ -7,6 +7,14 @@ exchange test. The [last published client sources](https://github.com/romanruble
 contain the CLI, desktop client, tray, provider integration, installation
 scripts and Homebrew packaging. v1 develops the transport as a library.
 
+## Before merging v1 into main
+
+The separate tap's `homebrew-turnrelay/Formula/turnrelay.rb` builds `app/`
+from `main` for `brew install --HEAD`. That directory leaves the repository
+in v1. Before merging, retire the formula's `--HEAD` option or pin its
+source build to a legacy 0.x revision that still contains the CLI.
+The versioned 0.7.0-beta Apple Silicon archive is a separate install path.
+
 ## Build locally
 
 The root import path stays `github.com/romanrublev/turnrelay`. The two
@@ -50,6 +58,14 @@ workers, restarts, credential slots and the latest error. A host-supplied
 fetcher must honor cancellation and omit secrets from errors. Return
 `provider.ErrRateLimited` to pause refresh attempts. A network change can
 be reported via `Handover`.
+
+## Before freezing the exit API
+
+Resolve cancellation during TCP stream setup in `exit.Client.DialContext`.
+It checks for cancellation before acquiring a session. The underlying
+`smux.Session.OpenStream` takes no context, so cancellation or deadline
+expiry cannot interrupt a blocked open. Only after the stream opens does
+the client apply the caller's deadline to the destination header write.
 
 ## Packet contract
 
