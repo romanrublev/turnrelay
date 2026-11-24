@@ -9,7 +9,7 @@ require (
 	github.com/pion/rtp v1.10.6
 	github.com/pion/srtp/v3 v3.1.3
 	github.com/pion/stun/v4 v4.0.1
-	github.com/pion/transport/v5 v5.1.6
+	github.com/pion/transport/v5 v5.1.7
 	github.com/pion/turn/v5 v5.1.4
 	github.com/sagernet/sing v0.9.6
 	github.com/xtaci/kcp-go/v5 v5.7.12
