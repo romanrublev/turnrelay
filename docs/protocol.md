@@ -6,7 +6,7 @@
 
 The host opens one session to a fixed remote peer. A worker establishes one
 TURN allocation and a wrapped channel to the peer. The default is one worker
-and the maximum is 60. The session owns one uplink and one downlink queue.
+and the maximum is 60. A session owns uplink, retry and downlink queues.
 Each write enqueues a datagram of 1–1400 bytes. Control prefixes are reserved.
 Datagram order and reliable delivery are the application's responsibility.
 
@@ -206,20 +206,22 @@ control messages. A worker restarts after 120 seconds without incoming data.
 - N workers (default 1, maximum 60), started 100 ms apart. A worker
   acquires a credential slot, allocates, runs the obfuscation handshake (at
   most 3 handshakes in flight), sends the initial frames and joins the pool.
-- Uplink: one bounded queue of 256 datagrams shared by all workers. Each
-  worker's send goroutine takes the next datagram from the queue whenever
-  its connection is free (work stealing), so a slow allocation takes fewer
-  packets. A full queue blocks the writer (back-pressure); nothing is
-  dropped. Closing the conn that is writing, or the Dialer, releases a
-  parked writer with `net.ErrClosed`; after the Dialer is closed every
-  `Write` fails that way. A datagram taken by a worker that dies before
-  writing it is put back on the queue.
+- Workers share an uplink queue with 256 slots by default. Busy workers
+  take fewer packets. A full queue blocks new writes until space is available,
+  the deadline expires or the connection closes. Closing the connection or
+  Dialer releases a blocked writer with `net.ErrClosed`.
+- If a worker stops before sending or its first write fails, it tries to
+  return the datagram to a separate shared retry queue. Workers never block
+  on this return. The queue holds one slot per worker. A full retry queue
+  or a second write failure drops the datagram.
 - Downlink packets from all workers share a queue with 2048 entries. Only one
   active Dialer view may consume that queue.
 - Multiple paths can reorder packets. The optional exit adds per-flow
   sequencing. Its timer behavior is described in section 10.
-- The paired server maintains a session until all allocations have left and
-  the grace period expires. The default grace period is 120 seconds.
+- The server closes an authenticated allocation after 90 seconds without
+  reading a frame by default. Probes count as activity. Prolonged backpressure
+  can also trigger this timeout. Once all allocations have left, the server
+  retains the session for a separate grace period of 120 seconds by default.
 
 ## 7. Failure handling
 
