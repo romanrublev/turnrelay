@@ -16,6 +16,7 @@ credentials or third-party endpoints in tests, fixtures or logs.
 | `make mihomo` | Build and link the Mihomo outbound package in a temporary module |
 | `make integration` | [Docker lab](test/integration/README.md), needs Linux TUN and container NET_ADMIN |
 | `make bench` / `make soak SOAK=2m` | Benchmarks and an optional [loopback run](docs/benchmarks.md) |
+| `TURNRELAY_BURST=1 go test -race -count=1 -run '^TestPoolEchoBurst$' ./mux` | Send 200 datagrams at once. This can overflow the host's UDP receive buffers. The regular four-worker test verifies all 200 payloads with up to 16 outstanding. |
 
 Keep the core free of engine and device dependencies. Use a separate Go
 module for an engine. Prove real exchange, destination rejection and teardown

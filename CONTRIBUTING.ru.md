@@ -16,6 +16,7 @@
 | `make mihomo` | Совместная сборка с пакетом outbound Mihomo |
 | `make integration` | [Docker-стенд](test/integration/README.md), нужны Linux TUN и NET_ADMIN в контейнерах |
 | `make bench` / `make soak SOAK=2m` | [Измерения и локальная нагрузка](docs/benchmarks.md) |
+| `TURNRELAY_BURST=1 go test -race -count=1 -run '^TestPoolEchoBurst$' ./mux` | Отправка 200 датаграмм подряд может переполнить буферы UDP. Обычный тест с четырьмя соединениями проверяет содержимое всех 200 пакетов, удерживая в пути до 16. |
 
 Зависимости от движков размещайте в отдельных модулях. Для интеграции
 проверяйте обмен данными, отказ при неверном адресе и остановку. Для
