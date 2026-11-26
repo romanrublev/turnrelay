@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -87,6 +88,19 @@ func newPool(t *testing.T, workers int) (*mux.Pool, *fakeVPS, *turntest.Server) 
 }
 
 func TestPoolEchoAcrossWorkers(t *testing.T) {
+	// Bound outstanding datagrams independently of the OS socket buffers.
+	checkPoolEcho(t, 16)
+}
+
+func TestPoolEchoBurst(t *testing.T) {
+	if os.Getenv("TURNRELAY_BURST") != "1" {
+		t.Skip("set TURNRELAY_BURST=1 to stress local UDP receive buffers")
+	}
+	checkPoolEcho(t, 200)
+}
+
+func checkPoolEcho(t *testing.T, window int) {
+	t.Helper()
 	p, vps, ts := newPool(t, 4)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -97,25 +111,29 @@ func TestPoolEchoAcrossWorkers(t *testing.T) {
 		t.Fatalf("allocations %d", ts.Allocations())
 	}
 	const n = 200
-	go func() {
-		for i := 0; i < n; i++ {
-			pkt := bytes.Repeat([]byte{byte(i)}, 1000)
-			pkt[0] = 1 // never 0xff: keep clear of the control range
+	var seen [n]bool
+	sent := 0
+	for got := 0; got < n; got++ {
+		for sent < n && sent-got < window {
+			pkt := bytes.Repeat([]byte{byte(sent)}, 1000)
+			pkt[0] = 1 // keep clear of the control range
 			if err := p.Write(ctx, pkt); err != nil {
-				return
+				t.Fatalf("write %d: %v", sent, err)
 			}
+			sent++
 		}
-	}()
-	got := 0
-	for got < n {
 		b, err := p.Read(ctx)
 		if err != nil {
-			t.Fatalf("read after %d: %v", got, err)
+			t.Fatalf("received %d of %d, window %d: %v", got, sent, window, err)
 		}
 		if len(b) != 1000 {
 			t.Fatalf("len %d", len(b))
 		}
-		got++
+		id := int(b[1])
+		if id >= sent || seen[id] || b[0] != 1 || bytes.Count(b[1:], b[1:2]) != len(b)-1 {
+			t.Fatalf("unexpected, repeated or corrupt packet %d after %d echoes", id, got)
+		}
+		seen[id] = true
 	}
 	vps.mu.Lock()
 	defer vps.mu.Unlock()
