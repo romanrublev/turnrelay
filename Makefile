@@ -31,3 +31,7 @@ check: graph vet test build xray singbox
 SOAK ?= 24h
 soak:
 	TURNRELAY_SOAK=$(SOAK) go test -timeout=0 -count=1 -v -run '^TestSoak$$' .
+
+.PHONY: mixed
+mixed:
+	bash test/compat/mixed.sh
