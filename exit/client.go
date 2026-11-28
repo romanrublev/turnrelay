@@ -20,6 +20,10 @@ import (
 
 var ErrNetwork = errors.New("exit: DialContext supports tcp only; use ListenPacket for udp")
 
+// Limit setup work retained by a stalled smux sender, independently of the
+// number of established streams. Further callers wait with their own context.
+const maxPendingDials = 32
+
 type ClientOptions struct {
 	Logf func(string, ...any)
 }
@@ -40,6 +44,7 @@ type Client struct {
 	ks      *kcp.UDPSession
 	kcpPipe *fecConn
 	sess    *smux.Session
+	dials   chan struct{}
 
 	amu    sync.Mutex
 	assocs map[uint16]*clientAssoc
@@ -58,6 +63,7 @@ func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client {
 	// real-time), so datagram apps get the same loss recovery as the KCP path.
 	c.udpPipe = newRealtimeFECConn(c.demux.UDP(), c.demux.LossRate)
 	c.useq = newFlowSequencer()
+	c.dials = make(chan struct{}, maxPendingDials)
 	c.next = uint16(rand.Uint32())
 	c.wg.Go(c.udpLoop)
 	return c
@@ -79,6 +85,12 @@ func (c *Client) Close() error {
 		if c.udpPipe != nil {
 			_ = c.udpPipe.Close()
 		}
+		// The closed demux wakes queued callers and closing smux interrupts
+		// pending opens and FINs. Take every slot permanently to join setup
+		// workers, including those whose callers have already returned.
+		for range cap(c.dials) {
+			c.dials <- struct{}{}
+		}
 		c.wg.Wait()
 	})
 	return nil
@@ -88,9 +100,12 @@ func (c *Client) Close() error {
 // there is none or the previous one died. It fails fast once the client is
 // closed, instead of standing up an orphaned session that Close will never
 // tear down.
-func (c *Client) session() (*smux.Session, error) {
+func (c *Client) session(ctx context.Context) (*smux.Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	select {
 	case <-c.demux.done:
 		return nil, net.ErrClosed
@@ -126,6 +141,10 @@ func (c *Client) session() (*smux.Session, error) {
 	return sess, nil
 }
 
+// DialContext opens a TCP stream and sends its destination header. Cancellation
+// releases the caller immediately. smux has no per-open cancellation, so a
+// stalled open or FIN can hold a setup slot until smux's own timeout or Close.
+// Other streams and UDP associations keep their shared transport.
 func (c *Client) DialContext(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
 	if !strings.HasPrefix(network, "tcp") {
 		return nil, ErrNetwork
@@ -133,23 +152,81 @@ func (c *Client) DialContext(ctx context.Context, network string, dest M.Socksad
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	sess, err := c.session()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-c.demux.done:
+		return nil, net.ErrClosed
+	case c.dials <- struct{}{}:
+	}
+
+	// The worker owns the stream through the handoff. Closing take without
+	// sending tells it to clean up, even if cancellation raced with success.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ready := make(chan struct{})
+	take := make(chan bool, 1)
+	defer close(take)
+	var st *smux.Stream
+	var err error
+	go func() {
+		defer func() { <-c.dials }()
+		st, err = c.openStream(ctx, dest)
+		close(ready)
+		if claimed := <-take; !claimed && st != nil {
+			_ = st.Close()
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-c.demux.done:
+		return nil, net.ErrClosed
+	case <-ready:
+	}
+	if canceled := ctx.Err(); canceled != nil {
+		return nil, canceled
+	}
+	select {
+	case <-c.demux.done:
+		return nil, net.ErrClosed
+	default:
+	}
 	if err != nil {
+		return nil, err
+	}
+	take <- true
+	return st, nil
+}
+
+// Return the stream even on header failure so its potentially blocking FIN
+// runs in the worker after the caller has been notified.
+func (c *Client) openStream(ctx context.Context, dest M.Socksaddr) (*smux.Stream, error) {
+	sess, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	st, err := sess.OpenStream()
 	if err != nil {
 		return nil, err
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = st.SetWriteDeadline(dl)
+	if err := ctx.Err(); err != nil {
+		return st, err
 	}
-	if err := WriteStreamHeader(st, dest); err != nil {
-		_ = st.Close()
-		return nil, err
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = st.SetWriteDeadline(time.Now())
+		close(interrupted)
+	})
+	err = WriteStreamHeader(st, dest)
+	if !stop() {
+		<-interrupted
+		return st, ctx.Err()
 	}
-	_ = st.SetWriteDeadline(time.Time{})
-	return st, nil
+	return st, err
 }
 
 // ListenPacket returns a conn bound to a fresh association id; dest is
