@@ -35,3 +35,7 @@ soak:
 .PHONY: mixed
 mixed:
 	bash test/compat/mixed.sh
+
+.PHONY: impairment
+impairment:
+	bash test/compat/impairment.sh
