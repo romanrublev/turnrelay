@@ -22,11 +22,12 @@ func loopback(t testing.TB) net.Conn { return localSession(t, true) }
 
 func localSession(t testing.TB, udp bool) net.Conn {
 	t.Helper()
-	start := turntest.Start
-	if !udp {
-		start = turntest.StartTCP
-	}
-	ts := start(t)
+	_, c := sessionFixture(t, udp, nil)
+	return c
+}
+
+func sessionFixture(t testing.TB, udp bool, configure func(*turnrelay.Config)) (*turnrelay.Dialer, net.Conn) {
+	t.Helper()
 	cert, err := obfs.GenerateServerCert()
 	if err != nil {
 		t.Fatal(err)
@@ -36,8 +37,19 @@ func localSession(t testing.TB, udp bool) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	cfg := turnrelay.Config{TURNUDP: &udp, Provider: "static", TURNServer: ts.Addr(), TURNUsername: ts.Username, TURNPassword: ts.Password,
+	cfg := turnrelay.Config{TURNUDP: &udp, Provider: "static",
 		Server: l.Addr().(*net.UDPAddr).AddrPort(), ServerFingerprint: obfs.CertFingerprint(cert), Connections: 1, Password: "loopback"}
+	if configure != nil {
+		configure(&cfg)
+	}
+	if cfg.TURNServer == "" {
+		start := turntest.Start
+		if !udp {
+			start = turntest.StartTCP
+		}
+		ts := start(t)
+		cfg.TURNServer, cfg.TURNUsername, cfg.TURNPassword = ts.Addr(), ts.Username, ts.Password
+	}
 	s := mux.NewServer(mux.ServerOptions{Password: cfg.Password})
 	t.Cleanup(func() { s.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
@@ -82,7 +94,7 @@ func localSession(t testing.TB, udp bool) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	return c
+	return d, c
 }
 
 func roundTrip(t testing.TB, c net.Conn, send, recv []byte) {
