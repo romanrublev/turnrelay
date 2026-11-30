@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -175,6 +176,19 @@ func TestClientCloseBlockedOpen(t *testing.T) {
 	checkDialError(t, done, net.ErrClosed)
 }
 
+// Done is evaluated on entry to DialContext's admission select. This signal
+// belongs to the waiting caller, unlike the already blocked smux writer.
+type admissionContext struct {
+	context.Context
+	once    sync.Once
+	entered chan struct{}
+}
+
+func (c *admissionContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.entered) })
+	return c.Context.Done()
+}
+
 func TestClientBoundedBlockedOpens(t *testing.T) {
 	c, _, p := pausedClient(t, 1)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -203,7 +217,13 @@ func TestClientBoundedBlockedOpens(t *testing.T) {
 	if n := c.sess.NumStreams(); n != maxPendingDials {
 		t.Fatalf("canceled dials left %d opens, want %d", n, maxPendingDials)
 	}
-	waiter := startPausedDial(t, c, t.Context(), p)
+	waiting := &admissionContext{Context: t.Context(), entered: make(chan struct{})}
+	waiter := startPausedDial(t, c, waiting, p)
+	select {
+	case <-waiting.entered:
+	case <-time.After(time.Second):
+		t.Fatal("waiter did not reach admission")
+	}
 	c.Close()
 	checkDialError(t, waiter, net.ErrClosed)
 }
