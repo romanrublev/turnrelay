@@ -15,13 +15,13 @@ type Server struct {
 	Username string
 	Password string
 	Realm    string
-	allocs   atomic.Int32
+	allocs   atomic.Pointer[atomic.Int32]
 	quota    atomic.Int32
 	srv      *turn.Server
 }
 
 func (s *Server) Addr() string     { return s.addr }
-func (s *Server) Allocations() int { return int(s.allocs.Load()) }
+func (s *Server) Allocations() int { return int(s.allocs.Load().Load()) }
 func (s *Server) SetQuota(n int)   { s.quota.Store(int32(n)) }
 
 func Start(t testing.TB) *Server {
@@ -41,6 +41,9 @@ func Start(t testing.TB) *Server {
 func (s *Server) start(t testing.TB, pc net.PacketConn, ln net.Listener) {
 	t.Helper()
 	key := turn.GenerateAuthKey(s.Username, s.Realm, s.Password)
+	// Pion may deliver a deletion after Close returns. Capture the count
+	// of this instance so a late callback cannot change the next one's quota.
+	count := new(atomic.Int32)
 	cfg := turn.ServerConfig{
 		Realm:         s.Realm,
 		LoggerFactory: logging.NewDefaultLoggerFactory(),
@@ -51,11 +54,11 @@ func (s *Server) start(t testing.TB, pc net.PacketConn, ln net.Listener) {
 			return "", nil, false
 		},
 		QuotaHandler: func(string, string, net.Addr) bool {
-			return s.allocs.Load() < s.quota.Load()
+			return count.Load() < s.quota.Load()
 		},
 		EventHandler: turn.EventHandler{
-			OnAllocationCreated: func(_, _ net.Addr, _, _, _ string, _ net.Addr, _ int) { s.allocs.Add(1) },
-			OnAllocationDeleted: func(_, _ net.Addr, _, _, _ string) { s.allocs.Add(-1) },
+			OnAllocationCreated: func(_, _ net.Addr, _, _, _ string, _ net.Addr, _ int) { count.Add(1) },
+			OnAllocationDeleted: func(_, _ net.Addr, _, _, _ string) { count.Add(-1) },
 		},
 	}
 	generator := &turn.RelayAddressGeneratorStatic{RelayAddress: net.ParseIP("127.0.0.1"), Address: "127.0.0.1"}
@@ -69,7 +72,12 @@ func (s *Server) start(t testing.TB, pc net.PacketConn, ln net.Listener) {
 		t.Fatal(err)
 	}
 	s.srv = srv
-	t.Cleanup(func() { _ = s.srv.Close() })
+	s.allocs.Store(count)
+	t.Cleanup(func() {
+		if s.srv == srv {
+			_ = srv.Close()
+		}
+	})
 }
 
 // Restart closes the running server and its socket, then re-listens on the
@@ -85,7 +93,6 @@ func (s *Server) Restart(t testing.TB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.allocs.Store(0)
 	s.start(t, pc, nil)
 }
 

@@ -181,6 +181,16 @@ func TestClassifiers(t *testing.T) {
 func TestRestartKeepsAddress(t *testing.T) {
 	ts := turntest.Start(t)
 	addr := ts.Addr()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	old, err := relay.Allocate(ctx, relay.Options{Server: addr, Username: ts.Username, Password: ts.Password, UDP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if ts.Allocations() != 1 {
+		t.Fatalf("allocations before restart %d", ts.Allocations())
+	}
 
 	ts.Restart(t)
 
@@ -188,8 +198,9 @@ func TestRestartKeepsAddress(t *testing.T) {
 		t.Fatalf("addr changed: got %s, want %s", ts.Addr(), addr)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	if ts.Allocations() != 0 {
+		t.Fatalf("allocations after restart %d", ts.Allocations())
+	}
 	a, err := relay.Allocate(ctx, relay.Options{Server: ts.Addr(), Username: ts.Username, Password: ts.Password, UDP: true})
 	if err != nil {
 		t.Fatal(err)
