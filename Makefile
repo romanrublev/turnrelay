@@ -39,3 +39,7 @@ mixed:
 .PHONY: impairment
 impairment:
 	bash test/compat/impairment.sh
+
+.PHONY: candidate
+candidate:
+	python3 test/compat/consumer.py --candidate
