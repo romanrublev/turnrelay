@@ -9,11 +9,12 @@ scripts and Homebrew packaging. v1 develops the transport as a library.
 
 ## Before merging v1 into main
 
-The separate tap's `homebrew-turnrelay/Formula/turnrelay.rb` builds `app/`
-from `main` for `brew install --HEAD`. That directory leaves the repository
-in v1. Before merging, retire the formula's `--HEAD` option or pin its
-source build to a legacy 0.x revision that still contains the CLI.
-The versioned 0.7.0-beta Apple Silicon archive is a separate install path.
+The previous Homebrew formula expects `main/app` for `--HEAD`. The
+companion tap change retires that option, retains the versioned Apple
+Silicon archive and pins other source builds to
+[`v0.7.0-beta`](https://github.com/romanrublev/turnrelay/tree/06f8b98f8648852f3638b12067bc6e95a06444ac).
+Confirm that the tap change has reached users **before** merging the
+library into main. A local tap commit alone cannot protect existing users.
 
 ## Build locally
 
@@ -59,13 +60,17 @@ fetcher must honor cancellation and omit secrets from errors. Return
 `provider.ErrRateLimited` to pause refresh attempts. A network change can
 be reported via `Handover`.
 
-## Before freezing the exit API
+## TCP setup and cancellation
 
-Resolve cancellation during TCP stream setup in `exit.Client.DialContext`.
-It checks for cancellation before acquiring a session. The underlying
-`smux.Session.OpenStream` takes no context, so cancellation or deadline
-expiry cannot interrupt a blocked open. Only after the stream opens does
-the client apply the caller's deadline to the destination header write.
+The optional exit client now honors cancellation while waiting for a setup
+slot, opening a stream and writing the destination header. At most 32 setup
+and cleanup workers run per client. Established streams use no slots.
+Canceling one dial leaves the shared session and UDP associations intact.
+
+smux has no per-open cancellation. A stalled SYN or FIN can retain a slot
+until its own timeout or client shutdown. An unclaimed stream is closed by
+its worker. Bytes already handed to the transport cannot be withdrawn.
+A canceled dial is not proof that the peer never received the request.
 
 ## Packet contract
 
@@ -80,11 +85,35 @@ start with one of those sequences. A write that collides returns
 For the optional exit protocol, UDP payloads fit up to 1377 bytes for IPv4,
 1365 for IPv6 or 1380 minus the domain length in bytes. Larger frames fail
 before entering the queue. The on-wire fields remain unchanged. Test a
-matching pair first. Older VPNRouter binaries and mixed 0.x/v1 pairs have
-not been certified.
+matching pair first. `make mixed` exercises both directions with 0.7.0-beta and the current
+checkout. It requires the legacy commit in the local Git history. The check
+covers only fixed-peer UDP on loopback with Pion TURN, SRTP, a pinned
+certificate and mux authentication. It does not cover exit framing,
+VPNRouter binaries or an installed CLI.
 
 At 4096 active outgoing UDP flows per sequencer, new client flows return a
 capacity error. New server reply flows can lose datagrams until idle cleanup
 frees a slot. Existing counters continue. Association IDs and the number of
 tracked sequences are different limits. Use separate host-level limits on
 open sockets and memory.
+
+## Roll back to 0.x
+
+1. Before switching versions, preserve the last working pair of binaries,
+   host source revision, module files, profile, peer certificate and
+   fingerprint in private storage. Record the original worker count and
+   transport mode. Never commit credentials or private keys.
+2. Stage a matching pair on loopback. Keep the known-good pair available
+   until the candidate can send, receive and reconnect. If the check
+   fails, stop new sessions, drain or close the affected flows and stop
+   the new host before reusing its ports.
+3. Restore the **whole** previous host and its matching peer, including
+   the original profile and certificate. For an embedded Go application,
+   restore the old source and module lock files together. Changing the
+   root module version alone leaves v1 call sites and adapter imports.
+   The 0.x release does not provide the new Xray adapter.
+4. Verify the certificate fingerprint out of band. Reopen one session,
+   exchange a known datagram in both directions, check reconnect and close,
+   then restore normal traffic. Keep the failed configuration separate
+   until the cause is understood. Do not remove certificate checks to make
+   an old profile work.

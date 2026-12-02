@@ -39,3 +39,30 @@ goroutine counts. A short run is a smoke test. Review the full 24-hour series
 and reproduce sustained changes above 5% before release. Still needed are
 independent relay baselines, loss and jitter runs and measurements of CPU,
 RSS and recovery time on representative hosts.
+
+## Repeating the loss and recovery experiment
+
+Run `make impairment` with Go, a C compiler and Docker. The test drives one
+outstanding 1200-byte request at a time. After warmup, a client socket wrapper
+delays large outbound writes by 1–5 ms and suppresses every twentieth one.
+Small control packets and replies are unaffected. Percentiles use only
+received replies. The test fails on additional loss, an unexpected reply
+to a dropped packet or any payload mismatch.
+
+On 2026-12-21 the following local run used the same test for Pion and coturn.
+The Pion run used the race detector on macOS arm64. The coturn fixture ran
+in a Linux container with only loopback networking, without the race detector.
+The results describe each fixture separately.
+
+| Relay | Replies | p50 | p95 | p99 | First reply after handover |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pion TURN | 95/100 | 4.00 ms | 6.32 ms | 6.47 ms | 1.80 s, attempt 2 |
+| coturn 4.6 | 95/100 | 4.56 ms | 6.52 ms | 6.99 ms | 2.49 s, attempt 2 |
+
+The loss and delay injection stops before the host calls `Handover`.
+Recovery includes worker restart, reconnection and waiting for the first
+verified reply. A previous allocation can still consume replies until the
+server expires it. The default authenticated idle timeout is 90 seconds.
+The first good reply does not establish sustained recovery. These are
+controlled local trials with two server implementations. Independent hosts,
+bidirectional impairment and longer measurements remain release checks.
