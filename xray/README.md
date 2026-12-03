@@ -83,9 +83,21 @@ use `core.Dial(flowCtx, v, xnet.DestinationFromAddr(peer))` with
 
 ## Verify
 
-Run `go test -race ./...` in this directory. Tests use loopback sockets,
+Run `make xray` and `make xray-main` from the repository root to vet and
+race-test the pinned release and main snapshot. Tests use loopback sockets,
 the real Xray manager and dispatcher, local Pion TURN, SRTP and an
 authenticated TurnRelay mux server. They require no external TURN service.
+
+[`TestTurnRelayRestart`](turnrelay_test.go) keeps two Xray UDP flows open
+across a TURN restart on the same address. It checks distinct mux sessions,
+their continuity after reconnect, and exact replies sent in reverse order.
+Closing Xray must stop both worker pools and close both flows.
+
+The test host retains a separate `turnrelay.Dialer` per flow and calls
+`Handover` explicitly. It waits for the old peer handlers to exit with a
+two-second allocation idle timeout (the default is 90 seconds). A stale
+allocation can still consume replies during that interval. The test does
+not measure automatic outage detection, recovery time or packet loss.
 
 The Xray main snapshot `900fb489636b` moved the manager and link types.
 [The compatibility patch](compat/900fb489636b.patch) adapts this module
