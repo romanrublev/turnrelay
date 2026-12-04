@@ -30,13 +30,13 @@ flowchart LR
 
 | Host | Verified locally on macOS arm64 | How to use it |
 | --- | --- | --- |
-| [Xray-core v26.11.9](xray/README.md) | Real dispatcher, two-way UDP over local Pion TURN, cancellation and isolation | Register the experimental Go outbound in an embedded instance |
+| [Xray-core v26.11.9](xray/README.md) | Real dispatcher, two-way UDP over local Pion TURN, two isolated flows across a host-signaled restart | Register the experimental Go outbound in an embedded instance |
 | [Xray snapshot 900fb489636b](xray/compat/900fb489636b.patch) | Same tests after adapting to the changed Xray API | `make xray-main` applies a patch to a temporary copy of our adapter |
 | [sing-box 1.14.10](singbox/README.md) | Outbound registry, lifecycle, fixed-peer UDP and optional exit TCP/UDP | Register the external Go module |
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
 Stock Xray and sing-box binaries do not load these adapters through JSON alone.
-The [Xray design note](docs/xray.md) explains the distinction from native TURN.
+See the [Xray design note](docs/xray.md) and [draft for maintainers](docs/xray-discussion.md).
 
 ## Try it locally
 
