@@ -13,6 +13,9 @@
 | `make xray-main` | Закреплённая ревизия Xray и временная копия адаптера |
 | `make singbox check-latest` | Закреплённый и актуальный стабильный sing-box |
 | `make consumers` | Python 3, Git и Go. Чистые проекты через локальный файловый прокси. Сначала добавьте новые файлы в индекс. |
+| `make candidate` | Временные версии для проверки импорта без локальных замен. Файлы модулей в репозитории сохраняются. |
+| `make mixed` | Обмен между 0.7.0-beta и v1 в обе стороны. Требуется история Git с тегом 0.7.0-beta. |
+| `make impairment` | Локальные Pion и coturn, заданные потери, задержка и смена пути. Требуется Docker. |
 | `make mihomo` | Совместная сборка с пакетом outbound Mihomo |
 | `make integration` | [Docker-стенд](test/integration/README.md), нужны Linux TUN и NET_ADMIN в контейнерах |
 | `make bench` / `make soak SOAK=2m` | [Измерения и локальная нагрузка](docs/benchmarks.md) |
