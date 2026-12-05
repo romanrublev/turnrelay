@@ -13,6 +13,9 @@ credentials or third-party endpoints in tests, fixtures or logs.
 | `make xray-main` | Pinned Xray development snapshot, temporary adapter patch |
 | `make singbox check-latest` | Pinned and latest stable sing-box |
 | `make consumers` | Python 3, Git and Go. Tests checked-in package contents via an isolated file proxy. Stage new files before running. |
+| `make candidate` | Simulate versioned imports without local replacements in the temporary manifests. |
+| `make mixed` | Both directions between 0.7.0-beta and v1. Requires the 0.7.0-beta commit in local Git history. |
+| `make impairment` | Controlled drops, delay and handover on local Pion and coturn. Requires Docker. |
 | `make mihomo` | Build and link the Mihomo outbound package in a temporary module |
 | `make integration` | [Docker lab](test/integration/README.md), needs Linux TUN and container NET_ADMIN |
 | `make bench` / `make soak SOAK=2m` | Benchmarks and an optional [loopback run](docs/benchmarks.md) |
