@@ -179,8 +179,20 @@ func TestTurnRelayRestart(t *testing.T) {
 		}
 	}
 	for _, c := range []net.Conn{first, second} {
-		if _, err := c.Read(make([]byte, 1)); err == nil || ctx.Err() != nil {
-			t.Fatalf("expected closed flow before deadline, read=%v context=%v", err, ctx.Err())
+		// Xray's connection does not enforce SetReadDeadline. Bound the
+		// assertion independently so a broken close cannot stall the suite.
+		result := make(chan error, 1)
+		go func() {
+			_, err := c.Read(make([]byte, 1))
+			result <- err
+		}()
+		select {
+		case <-ctx.Done():
+			t.Fatalf("flow did not close before deadline: %v", ctx.Err())
+		case err := <-result:
+			if err == nil || ctx.Err() != nil {
+				t.Fatalf("expected closed flow before deadline, read=%v context=%v", err, ctx.Err())
+			}
 		}
 	}
 }
