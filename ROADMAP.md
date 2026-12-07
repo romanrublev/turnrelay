@@ -19,18 +19,22 @@ that want to import the transport as a Go dependency.
 
 ## Gates before stable tags
 
-- [ ] Repeat builds and race tests on Linux and macOS from a clean checkout.
-- [ ] Complete a 24-hour soak with no sustained resource growth. Profile CPU,
-      RSS and recovery on independent TURN hosts under loss and jitter.
-      Investigate any reproducible throughput or p95 regression above 5%.
-- [ ] Verify mixed-version behavior and budget limits with an independent
-      integrator. Review callbacks, memory bounds and the public API.
-- [ ] Review module versions, licenses, provenance and release notes.
-      Validate the candidate root module first and re-test consumers with
-      published version requirements before tagging each adapter.
-- [ ] Document a rollback to 0.x. Release the core as `v1.0.0` only after
-      these checks. Use separate module tags such as `singbox/v1.0.0`.
-      Xray may remain experimental with its own `xray/v0.x.y` tags.
+See the [draft release notes and verification procedure](docs/release-v1.md).
+
+- [x] Exercise builds and race tests from clean Linux and macOS copies.
+      Repeat on the exact candidate before tagging.
+- [x] Check mixed 0.7.0-beta and v1 peers in both directions. Document
+      [rollback](docs/migration.md#roll-back-to-0x) and rehearse versioned
+      imports with independent Go hosts using a local file proxy.
+- [x] Exercise controlled loss, delay and handover with Pion and coturn.
+      Verify two isolated flows across a host-signaled restart in Xray.
+- [ ] Complete the 24-hour soak and review CPU, RSS, heap and goroutines.
+      Repeat on independent hosts. Investigate sustained regressions above
+      5% in p95 or throughput and quantify losses during full bursts.
+- [ ] Verify API and memory limits with an independent integrator.
+      Confirm the legacy tap transition, provenance and distribution terms.
+- [ ] Validate published versions from clean consumers before releasing
+      each adapter. Keep experimental Xray on its own version line.
 
 Upstream Xray acceptance is a separate milestone. Discuss the proposal
 with maintainers before sending code. No upstream submission has been made.
