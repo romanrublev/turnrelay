@@ -43,3 +43,7 @@ impairment:
 .PHONY: candidate
 candidate:
 	python3 test/compat/consumer.py --candidate
+
+.PHONY: inventory
+inventory:
+	@python3 test/compat/inventory.py
