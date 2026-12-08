@@ -51,7 +51,7 @@ def check(candidate):
         package(proxy, CORE, ROOT, versions[''], candidate)
         # A separate cache prevents a stale v0.0.0 from hiding a broken checkout.
         env = dict(os.environ, GOWORK='off', GOFLAGS='-modcacherw',
-                   GOMODCACHE=str(tmp / 'cache'), GONOSUMDB=CORE,
+                   GOMODCACHE=str(tmp / 'cache'), GONOSUMDB=CORE, GONOPROXY='none',
                    GOPROXY=f'{proxy.as_uri()},{(cache/"cache/download").as_uri()},{upstream}')
         for adapter in ('xray', 'singbox'):
             module = f'{CORE}/{adapter}'
@@ -61,6 +61,10 @@ def check(candidate):
             host.mkdir()
             (host / 'go.mod').write_text(
                 f'module example.org/{adapter}host\n\ngo 1.27.0\n\nrequire {module} {version}\n')
+            # Populate the fresh cache from this checkout alone before allowing
+            # fallback to the user's cache and upstream for other dependencies.
+            subprocess.run(['go', 'mod', 'download', f'{CORE}@{versions[""]}', f'{module}@{version}'],
+                           env=dict(env, GOPROXY=proxy.as_uri()), cwd=host, check=True)
             subprocess.run(['go', 'test', '-mod=mod', '-race', '-count=1', module],
                            env=env, cwd=host, check=True)
             for name, want in ((CORE, versions['']), (module, version)):
