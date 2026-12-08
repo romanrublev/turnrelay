@@ -36,8 +36,18 @@ outside the tracked tree. Record the Git revision, toolchain and platform.
 | `make mixed` | Both 0.7.0-beta ↔ v1 directions with independent binaries and a pinned peer |
 | `make consumers candidate` | Module selection logs and successful tests from temporary host projects |
 | `make integration impairment` | Independent coturn exchange, controlled losses and first response after handover |
-| `make bench` and `make soak SOAK=24h` | Payload checks, heap and goroutine series, OS CPU and RSS samples and final exit status |
+| `make bench` and `make soak SOAK=24h` | Benchmark results, verified datagram count, Go heap and goroutine samples, and final exit status |
+| Independent OS sampler during the soak | CPU and RSS samples for the test process |
 | `make inventory` | External module versions and checksums of license and notice files for the four imports |
+
+`make soak` reports only Go-level metrics and datagram counts. On macOS or
+Linux, find the `turnrelay.test` process running `TestSoak` in a second
+terminal. Set `pid` to that process's PID and log elapsed time, CPU percent
+and RSS in KiB once a minute for the duration of the run.
+
+```sh
+while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-soak-os.log"
+```
 
 The candidate test edits only temporary copies. It removes both local
 replacements and requires a synthetic root `v1.0.0-rc.1` from the generated
