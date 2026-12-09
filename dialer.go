@@ -210,7 +210,11 @@ func (d *Dialer) DialContext(ctx context.Context, network string, dest netip.Add
 	if (network == "udp4" && !d.peer.AddrPort().Addr().Is4()) || (network == "udp6" && !d.peer.AddrPort().Addr().Is6()) {
 		return nil, ErrPeer
 	}
-	return d.acquire(ctx, dest)
+	c, err := d.acquire(ctx, dest)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func (d *Dialer) acquire(ctx context.Context, dest netip.AddrPort) (*datagramConn, error) {
