@@ -298,6 +298,33 @@ func newStalledDialer(t *testing.T) *turnrelay.Dialer {
 	return d
 }
 
+func TestDialErrorReturnsNilConn(t *testing.T) {
+	d := newStalledDialer(t)
+	peer := d.ServerAddr().AddrPort()
+	check := func(ctx context.Context, dest netip.AddrPort, want error) {
+		t.Helper()
+		c, err := d.DialContext(ctx, "udp", dest)
+		if c != nil || !errors.Is(err, want) {
+			t.Errorf("DialContext returned (%T, %v), want (nil, %v)", c, err, want)
+		}
+	}
+	check(t.Context(), netip.AddrPortFrom(peer.Addr(), peer.Port()+1), turnrelay.ErrPeer)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	check(ctx, peer, context.Canceled)
+
+	pc, err := d.ListenPacket(t.Context(), peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	check(t.Context(), peer, turnrelay.ErrInUse)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check(t.Context(), peer, net.ErrClosed)
+}
+
 // TestWriteReleasedByConnClose: a Write parked on the full uplink queue must
 // return net.ErrClosed when its own conn is closed, not only when the whole
 // Dialer is. wireguard-go closes and re-dials its bind conn on errors; a
