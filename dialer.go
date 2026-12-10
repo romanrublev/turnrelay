@@ -79,6 +79,20 @@ type Dialer struct {
 	stop                   func() bool
 }
 
+// UDPAddr.AddrPort can represent IPv4 as ::ffff:a.b.c.d. Match the family
+// used by TURN and by WriteTo, without silently dropping a supplied zone.
+func canonicalPeer(ap netip.AddrPort) (netip.AddrPort, bool) {
+	addr := ap.Addr()
+	if addr.Is4In6() && addr.Zone() != "" {
+		return netip.AddrPort{}, false
+	}
+	addr = addr.Unmap()
+	if !addr.IsValid() || ap.Port() == 0 || addr.WithZone("").IsUnspecified() || addr.IsMulticast() {
+		return netip.AddrPort{}, false
+	}
+	return netip.AddrPortFrom(addr, ap.Port()), true
+}
+
 func New(cfg Config) (*Dialer, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
@@ -117,7 +131,8 @@ func New(cfg Config) (*Dialer, error) {
 	}
 	cfg.ServerFingerprint = append([]byte(nil), cfg.ServerFingerprint...)
 	cfg.WrapKey = append([]byte(nil), cfg.WrapKey...)
-	if !cfg.Server.IsValid() || cfg.Server.Port() == 0 || cfg.Server.Addr().IsUnspecified() || cfg.Server.Addr().IsMulticast() {
+	peer, ok := canonicalPeer(cfg.Server)
+	if !ok {
 		return nil, errors.New("turnrelay: server address is required")
 	}
 	if cfg.Connections == 0 {
@@ -137,7 +152,7 @@ func New(cfg Config) (*Dialer, error) {
 	if cfg.TURNUDP != nil {
 		udp = *cfg.TURNUDP
 	}
-	d := &Dialer{workers: cfg.Connections, peer: net.UDPAddrFromAddrPort(cfg.Server)}
+	d := &Dialer{workers: cfg.Connections, peer: net.UDPAddrFromAddrPort(peer)}
 	d.creds = credpool.New(fetcher, credpool.Options{Links: links, Logf: cfg.Logf, TTL: 8 * time.Hour, Margin: 30 * time.Minute})
 	d.pool = mux.New(mux.Options{
 		Workers: cfg.Connections, Peer: d.peer, Wrapper: wrapper, Creds: d.creds,
@@ -221,8 +236,10 @@ func (d *Dialer) acquire(ctx context.Context, dest netip.AddrPort) (*datagramCon
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if dest != (netip.AddrPort{}) && dest != d.peer.AddrPort() {
-		return nil, ErrPeer
+	if dest != (netip.AddrPort{}) {
+		if peer, ok := canonicalPeer(dest); !ok || peer != d.peer.AddrPort() {
+			return nil, ErrPeer
+		}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()

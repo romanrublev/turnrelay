@@ -137,6 +137,9 @@ func TestConfigValidation(t *testing.T) {
 		"bad relay":       func(c *turnrelay.Config) { c.TURNServer = ":0" },
 		"bad fingerprint": func(c *turnrelay.Config) { c.ServerFingerprint = []byte{1} },
 		"unspecified":     func(c *turnrelay.Config) { c.Server = netip.MustParseAddrPort("0.0.0.0:123") },
+		"mapped zero":     func(c *turnrelay.Config) { c.Server = netip.MustParseAddrPort("[::ffff:0.0.0.0]:123") },
+		"zoned zero":      func(c *turnrelay.Config) { c.Server = netip.MustParseAddrPort("[::%lo0]:123") },
+		"zoned mapped":    func(c *turnrelay.Config) { c.Server = netip.MustParseAddrPort("[::ffff:127.0.0.1%lo0]:123") },
 		"bad provider":    func(c *turnrelay.Config) { c.Provider = "yandex" },
 		"static no user":  func(c *turnrelay.Config) { c.TURNUsername = "" },
 		"no server":       func(c *turnrelay.Config) { c.Server = netip.AddrPort{} },
@@ -279,9 +282,14 @@ func TestExclusiveReader(t *testing.T) {
 // works: the fetcher honours ctx, which Dialer.Close cancels.
 func newStalledDialer(t *testing.T) *turnrelay.Dialer {
 	t.Helper()
+	return stalledPeer(t, netip.MustParseAddrPort("127.0.0.1:56004"))
+}
+
+func stalledPeer(t *testing.T, peer netip.AddrPort) *turnrelay.Dialer {
+	t.Helper()
 	d, err := turnrelay.New(turnrelay.Config{
 		Sources:     []string{"fixture"},
-		Server:      netip.MustParseAddrPort("127.0.0.1:56004"),
+		Server:      peer,
 		Connections: 1,
 		Fetcher: func(ctx context.Context, _ string) (provider.Credential, error) {
 			<-ctx.Done()
@@ -296,6 +304,57 @@ func newStalledDialer(t *testing.T) *turnrelay.Dialer {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	return d
+}
+
+func TestMappedPeer(t *testing.T) {
+	v4 := netip.MustParseAddrPort("127.0.0.1:56004")
+	mapped := (&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 56004}).AddrPort()
+	for _, peer := range []netip.AddrPort{v4, mapped} {
+		t.Run(peer.String(), func(t *testing.T) {
+			d := stalledPeer(t, peer)
+			if got := d.ServerAddr().AddrPort(); got != v4 {
+				t.Errorf("ServerAddr = %v, want %v", got, v4)
+			}
+			if _, err := d.DialContext(t.Context(), "udp6", peer); !errors.Is(err, turnrelay.ErrPeer) {
+				t.Fatalf("udp6: %v", err)
+			}
+			for _, dest := range []netip.AddrPort{mapped, v4} {
+				c, err := d.DialContext(t.Context(), "udp4", dest)
+				if err != nil {
+					t.Fatalf("udp4 %v: %v", dest, err)
+				}
+				c.Close()
+				pc, err := d.ListenPacket(t.Context(), dest)
+				if err != nil {
+					t.Fatalf("ListenPacket %v: %v", dest, err)
+				}
+				if _, err := pc.WriteTo([]byte{1}, net.UDPAddrFromAddrPort(dest)); err != nil {
+					t.Fatalf("WriteTo %v: %v", dest, err)
+				}
+				pc.Close()
+			}
+			zoned := netip.AddrPortFrom(mapped.Addr().WithZone("lo0"), mapped.Port())
+			if _, err := d.ListenPacket(t.Context(), zoned); !errors.Is(err, turnrelay.ErrPeer) {
+				t.Fatalf("mapped IP with zone: %v", err)
+			}
+		})
+	}
+}
+
+func TestIPv6PeerZone(t *testing.T) {
+	peer := netip.MustParseAddrPort("[::1%lo0]:56004")
+	d := stalledPeer(t, peer)
+	if _, err := d.DialContext(t.Context(), "udp4", peer); !errors.Is(err, turnrelay.ErrPeer) {
+		t.Fatalf("udp4: %v", err)
+	}
+	if _, err := d.ListenPacket(t.Context(), netip.MustParseAddrPort("[::1]:56004")); !errors.Is(err, turnrelay.ErrPeer) {
+		t.Fatalf("missing zone: %v", err)
+	}
+	c, err := d.DialContext(t.Context(), "udp6", peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
 }
 
 func TestDialErrorReturnsNilConn(t *testing.T) {
