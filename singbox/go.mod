@@ -3,7 +3,7 @@ module github.com/romanrublev/turnrelay/singbox
 go 1.27.0
 
 require (
-	github.com/romanrublev/turnrelay v0.0.0
+	github.com/romanrublev/turnrelay v1.0.0
 	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
 	github.com/sagernet/sing-box v1.14.10
 	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
@@ -61,4 +61,4 @@ require (
 	golang.org/x/tools v0.53.0 // indirect
 )
 
-replace github.com/romanrublev/turnrelay => ../
+replace github.com/romanrublev/turnrelay => ..

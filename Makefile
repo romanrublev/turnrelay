@@ -47,3 +47,10 @@ candidate:
 .PHONY: inventory
 inventory:
 	@python3 test/compat/inventory.py
+
+.PHONY: release-check release-stage
+release-check:
+	python3 -B -m unittest discover -s test/compat
+	python3 test/compat/consumer.py --release
+release-stage:
+	python3 test/compat/consumer.py --stage
