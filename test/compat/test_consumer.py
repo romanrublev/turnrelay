@@ -1,0 +1,69 @@
+"""Regression tests for local release rehearsal. No remote modules required."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import consumer
+
+
+class ManifestTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        root = patch.object(consumer, 'ROOT', self.root)
+        root.start()
+        self.addCleanup(root.stop)
+        self.core = consumer.CORE
+        self.adapter = self.root / 'xray'
+        self.adapter.mkdir()
+        self.original = (f'module {self.core}/xray\n\nrequire {self.core} v1.0.0\n\n'
+                         f'replace {self.core} => ..\n')
+        self.out = self.root / 'out.mod'
+
+    def prepare(self, data, mode='release'):
+        source = self.adapter / 'go.mod'
+        source.write_text(data)
+        consumer.prepare_manifest(self.adapter, self.core + '/xray', self.out, mode,
+                                  consumer.versions_for(mode)['core'])
+        self.assertEqual(source.read_text(), data)
+        return self.out.read_text()
+
+    def test_versions_in_copies_only(self):
+        self.assertEqual(self.prepare(self.original, 'development'), self.original)
+        for mode, version in [('candidate', 'v1.0.0-rc.1'), ('release', 'v1.0.0')]:
+            copy = self.prepare(self.original, mode)
+            self.assertIn(f'require {self.core} {version}\n', copy)
+            self.assertNotIn('replace', copy)
+
+    def test_reject_manifest_drift(self):
+        for old, new in [('/xray', '/wrong'), ('v1.0.0', 'v0.0.0'), ('..', '../wrong')]:
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                self.prepare(self.original.replace(old, new))
+
+    @patch.object(consumer, 'clean_revision', return_value='abc')
+    def test_stage_validated_bytes(self, revision):
+        proxy = self.root / 'proxy'
+        for component, version in consumer.RELEASE.items():
+            suffix = '' if component == 'core' else '/' + component
+            directory = proxy / (self.core + suffix) / '@v'
+            directory.mkdir(parents=True)
+            (directory / f'{version}.mod').write_text(component)
+        with self.assertRaises(RuntimeError):
+            consumer.stage_manifests(proxy, 'stale')
+        consumer.stage_manifests(proxy, 'abc')
+        consumer.stage_manifests(proxy, 'abc')
+        out = self.root / 'dist/rehearsal/abc'
+        index = json.loads((out / 'manifest.json').read_text())
+        self.assertEqual(index['status'], 'unpublished')
+        self.assertEqual({m['tag'] for m in index['modules'].values()},
+                         {'v1.0.0', 'xray/v0.1.0', 'singbox/v1.0.0'})
+        for module in index['modules'].values():
+            data = (out / module['manifest']).read_bytes()
+            self.assertEqual(module['sha256'], hashlib.sha256(data).hexdigest())
+        (out / 'go.mod').write_text('changed')
+        with self.assertRaises(RuntimeError):
+            consumer.stage_manifests(proxy, 'abc')
