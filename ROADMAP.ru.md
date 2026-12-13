@@ -1,6 +1,6 @@
 # Путь к v1.0.0
 
-[English](ROADMAP.md) · [Совместимость](README.ru.md#совместимость)
+[English](ROADMAP.md) · [Совместимость](docs/compatibility.md)
 
 [В октябре 0.x](https://github.com/romanrublev/turnrelay/releases/tag/v0.7.0-beta)
 включала приложения. [VPNRouter](docs/vpnrouter-review.md) встроил копию
@@ -18,7 +18,7 @@
 
 ## До стабильного релиза
 
-[Черновик описания релиза и порядок проверок](docs/release-v1.md)
+[Черновик описания релиза](docs/release-notes-v1.ru.md) · [Порядок проверок](docs/release-v1.md)
 
 - [x] Проверить сборки и гонки из чистых копий на Linux и macOS.
       Повторить на точной ревизии кандидата перед выпуском.

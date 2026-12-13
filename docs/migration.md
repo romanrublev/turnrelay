@@ -29,10 +29,16 @@ go mod edit -replace="$module=$root" -replace="$module/$adapter=$root/$adapter"
 go get "$module/$adapter@v0.0.0"
 ```
 
-The version above is a local placeholder. An adapter's own replace directive is
-ignored when imported. `make consumers` packages all three modules using a
-temporary file proxy, then runs the adapter tests from two fresh hosts.
-This tests packaging locally. No v1 artifacts are on a public module proxy.
+The adapter version above is a local placeholder. Both adapters require
+the core at `v1.0.0`. Go ignores an imported adapter's own replacement,
+so the host needs both local paths until publication. Use `adapter=singbox`
+for sing-box. For the core alone, set only the root replacement and run
+`go get "$module@v1.0.0"` in the host.
+
+`make consumers` tests three fresh hosts through a temporary file proxy.
+`make release-check` repeats the imports with the [target versions](../release/versions.json)
+and no local replacements in the packaged manifests. Neither command
+publishes modules. See the [compatibility matrix](compatibility.md).
 
 ## Change the host
 

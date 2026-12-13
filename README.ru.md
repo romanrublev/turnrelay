@@ -3,7 +3,7 @@
   <img src="docs/assets/turnrelay-light.svg" alt="TurnRelay Core — библиотека Go для передачи датаграмм через TURN" width="100%">
 </picture>
 
-[English](README.md) · [Xray-core](xray/README.md) · [sing-box](singbox/README.md) · [Переход с 0.x](docs/migration.md) · [Замеры](docs/benchmarks.md) · [Протокол](docs/protocol.md)
+[English](README.md) · [Xray-core](xray/README.md) · [sing-box](singbox/README.md) · [Go API](docs/api-v1.md) · [Переход с 0.x](docs/migration.md) · [Замеры](docs/benchmarks.md) · [Протокол](docs/protocol.md)
 
 # TurnRelay Core
 
@@ -12,7 +12,7 @@
 принимает и отправляет пакеты, восстанавливает связь при смене сети
 и освобождает ресурсы при остановке.
 
-**Идёт разработка v1** · Go 1.27 · GPL-3.0 · [Условия выпуска](ROADMAP.ru.md)
+**v1.0.0 · готовится к выпуску** · Go 1.27 · GPL-3.0 · [Условия выпуска](ROADMAP.ru.md)
 
 Для работы нужны разрешённый TURN-сервер и совместимый удалённый узел.
 Первый пересылает пакеты. Второй понимает формат сессий TurnRelay.
@@ -26,6 +26,8 @@ flowchart LR
     D <--> E["Парный узел"]
     E --> F["Приложение"]
 ```
+
+[Описание релиза](docs/release-notes-v1.ru.md) · [История изменений](CHANGELOG.ru.md) · [Матрица проверок](docs/compatibility.md)
 
 ## Совместимость
 
@@ -44,7 +46,7 @@ flowchart LR
 ```sh
 make xray             # локальный TURN и встроенный Xray
 make check            # тесты, детектор гонок, манифесты всех модулей
-make consumers        # чистые проекты через временный локальный Go-прокси
+make release-check    # проверка целевых версий в чистых Go-проектах
 ```
 
 [Пример с двумя узлами](xray/turnrelay_test.go) показывает полный обмен

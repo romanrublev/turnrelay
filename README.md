@@ -3,7 +3,7 @@
   <img src="docs/assets/turnrelay-light.svg" alt="TurnRelay Core — fixed-peer datagrams over TURN in Go" width="100%">
 </picture>
 
-[Русский](README.ru.md) · [Xray-core](xray/README.md) · [sing-box](singbox/README.md) · [API & migration](docs/migration.md) · [Measurements](docs/benchmarks.md) · [Protocol](docs/protocol.md)
+[Русский](README.ru.md) · [Xray-core](xray/README.md) · [sing-box](singbox/README.md) · [Go API](docs/api-v1.md) · [Migration](docs/migration.md) · [Measurements](docs/benchmarks.md) · [Protocol](docs/protocol.md)
 
 # TurnRelay Core
 
@@ -11,7 +11,7 @@ Embed a fixed-peer UDP session in a Go application. The host chooses the
 peer and owns routing. TurnRelay manages TURN allocations, readiness, queueing,
 network changes and shutdown. An independent session has one receiving queue.
 
-**v1 in development** · Go 1.27 · GPL-3.0 · [Release criteria](ROADMAP.md)
+**v1.0.0 · unreleased** · Go 1.27 · GPL-3.0 · [Release criteria](ROADMAP.md)
 
 Use an authorized TURN server **and** a compatible remote node. The relay
 forwards packets. The remote node understands TurnRelay's session framing.
@@ -25,6 +25,8 @@ flowchart LR
     D <-->|"relayed datagrams"| E["Paired node"]
     E --> F["Host application"]
 ```
+
+[Release draft](docs/release-notes-v1.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
 
 ## Engine support
 
@@ -43,7 +45,7 @@ See the [Xray design note](docs/xray.md) and [draft for maintainers](docs/xray-d
 ```sh
 make xray             # embedded Xray and a loopback TURN server
 make check            # core, both adapters, race detector, manifests
-make consumers        # fresh hosts, private file proxy, no publication
+make release-check    # unpublished target versions in fresh Go hosts
 ```
 
 [The paired-node test](xray/turnrelay_test.go) starts both ends and verifies

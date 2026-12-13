@@ -1,4 +1,6 @@
-# TurnRelay Core v1 release notes · draft
+# TurnRelay Core v1.0.0 release checklist
+
+[Release draft](release-notes-v1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
 **Unreleased.** This is a migration and verification record for a candidate
 library. No tags or official engine support are implied.
@@ -34,7 +36,7 @@ outside the tracked tree. Record the Git revision, toolchain and platform.
 | --- | --- |
 | `make check xray-main` | Vet, race tests, module integrity, stable and development Xray runs on both platforms |
 | `make mixed` | Both 0.7.0-beta ↔ v1 directions with independent binaries and a pinned peer |
-| `make consumers candidate` | Module selection logs and successful tests from temporary host projects |
+| `make consumers candidate release-check` | Module selection logs and successful tests from temporary host projects |
 | `make integration impairment` | Independent coturn exchange, controlled losses and first response after handover |
 | `make bench` and `make soak SOAK=24h` | Benchmark results, verified datagram count, Go heap and goroutine samples, and final exit status |
 | Independent OS sampler during the soak | CPU and RSS samples for the test process |
@@ -49,11 +51,25 @@ and RSS in KiB once a minute for the duration of the run.
 while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-soak-os.log"
 ```
 
-The candidate test edits only temporary copies. It removes both local
-replacements and requires a synthetic root `v1.0.0-rc.1` from the generated
-adapter manifests. It also checks the actual versions selected by Go.
-These version strings exist only inside the test. The checked-in manifests
-still target local development.
+## Prepare local manifests
+
+[versions.json](../release/versions.json) records the intended tags. Both
+adapters require the target core and carry a local replacement for development.
+The host checks use separate temporary projects, with no host replacements.
+
+| Command | Versions supplied by the temporary proxy |
+| --- | --- |
+| `make consumers` | Checked-in manifests, target core and placeholder adapter versions |
+| `make candidate` | Each target with an added `-rc.1` suffix, local replacements removed |
+| `make release-check` | Exact target versions, local replacements removed |
+| `make release-stage` | Same target imports on a clean checkout, then local manifest export |
+
+The tests verify the module selections in each host. The last command saves
+three tested `go.mod` files and a `manifest.json` with the source revision,
+intended tags and file hashes in `dist/rehearsal/<commit>/`. Existing files
+must match. Keep the output local. It contains no public proxy checksums
+and creates no tags. Dependencies outside this project must be cached or
+downloadable.
 
 ## Attribution review
 
@@ -84,8 +100,9 @@ No license change is proposed.
   pinning and rollback against the intended deployment.
 - Review license obligations, public API and resource limits with the
   integrator. Obtain an explicit publication decision.
-- When approved, verify a real candidate root import first. Replace local
-  requirements in each adapter with the tested root version and remove its
-  development replacement. Test fresh hosts against the real version before
-  publishing each module. Root, sing-box and experimental Xray use distinct
-  tag namespaces such as `v1.0.0`, `singbox/v1.0.0` and `xray/v0.1.0`.
+- When approved, verify a real candidate root import first. Check each
+  adapter against its staged manifest, remove the development replacement,
+  run `go mod tidy` against the real root, review the sums and repeat
+  tests from clean hosts before publishing each module. Root, sing-box
+  and experimental Xray use distinct tag namespaces
+  `v1.0.0`, `singbox/v1.0.0` and `xray/v0.1.0`.

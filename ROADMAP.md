@@ -1,6 +1,6 @@
 # Path to v1.0.0
 
-[Русский](ROADMAP.ru.md) · [Compatibility](README.md#engine-support)
+[Русский](ROADMAP.ru.md) · [Compatibility](docs/compatibility.md)
 
 The [October 0.x release](https://github.com/romanrublev/turnrelay/releases/tag/v0.7.0-beta)
 bundled applications. [VPNRouter](docs/vpnrouter-review.md) demonstrated a
@@ -19,7 +19,7 @@ that want to import the transport as a Go dependency.
 
 ## Gates before stable tags
 
-See the [draft release notes and verification procedure](docs/release-v1.md).
+See the [release draft](docs/release-notes-v1.md) and [verification procedure](docs/release-v1.md).
 
 - [x] Exercise builds and race tests from clean Linux and macOS copies.
       Repeat on the exact candidate before tagging.
