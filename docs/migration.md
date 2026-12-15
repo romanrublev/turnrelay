@@ -35,6 +35,16 @@ so the host needs both local paths until publication. Use `adapter=singbox`
 for sing-box. For the core alone, set only the root replacement and run
 `go get "$module@v1.0.0"` in the host.
 
+After adding the imports and [Xray registration](../xray/README.md)
+or [sing-box registration](../singbox/README.md) to your host, update
+its module graph. The Xray example imports both the adapter and the core
+directly. Fetching the adapter alone can leave required modules missing.
+
+```sh
+go mod tidy
+go build -mod=readonly ./...
+```
+
 `make consumers` tests three fresh hosts through a temporary file proxy.
 `make release-check` repeats the imports with the [target versions](../release/versions.json)
 and no local replacements in the packaged manifests. Neither command
