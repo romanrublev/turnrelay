@@ -55,22 +55,35 @@ make release-check    # проверка целевых версий в чист
 
 ## Открытие сессии
 
-В `cfg.Server` передайте IP и порт парного узла. Задайте адрес TURN,
-реквизиты, пароль сессии для сервера mux и проверенный отпечаток сертификата.
-Передайте контекст с ограничением времени на весь срок жизни сессии.
+Импортируйте `github.com/romanrublev/turnrelay`, `fmt` и `net`. Ограничьте
+срок действия `ctx` с учётом подключения и ожидания ответа. В `cfg.Server`
+передайте IP и порт парного узла mux, который возвращает полученные пакеты.
+Задайте адрес и реквизиты TURN, пароль сессии и проверенный отпечаток
+сертификата парного узла.
 
 ```go
 pc, err := turnrelay.OpenPacket(ctx, cfg)
 if err != nil {
-    return err
+	return err
 }
 defer pc.Close()
-_, err = pc.WriteTo(payload, net.UDPAddrFromAddrPort(cfg.Server))
-return err
+_, err = pc.WriteTo([]byte("ping"), net.UDPAddrFromAddrPort(cfg.Server))
+if err != nil {
+	return err
+}
+buf := make([]byte, turnrelay.MaxPayload)
+n, _, err := pc.ReadFrom(buf)
+if err != nil {
+	return err
+}
+if string(buf[:n]) != "ping" {
+	return fmt.Errorf("unexpected echo")
+}
+return nil
 ```
 
-На каждый независимый поток нужна своя сессия. По умолчанию она открывает
-одно соединение с TURN. Размер пакета до обёртывания — от 1 до 1400 байт.
+На каждый независимый поток нужна своя сессия. По умолчанию в сессии
+работает один воркер TURN. Размер пакета до обёртывания — от 1 до 1400 байт.
 Учитывайте MTU пути и [служебные префиксы](docs/migration.md). Возможны потери и
 переупорядочивание UDP. Успешная запись означает постановку в очередь.
 Для управления вручную есть `New`, `Start`, `WaitReady`, `Stats` и `Handover`.
