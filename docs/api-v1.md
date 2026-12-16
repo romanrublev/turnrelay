@@ -73,7 +73,9 @@ worker error and can remain set after recovery. Treat it as diagnostic text.
   them with a later time or `time.Time{}`. Expiry returns
   `os.ErrDeadlineExceeded`. Closing the view or pool wakes blocked I/O
   with `net.ErrClosed`. An operation already completing can succeed.
-  Neither timeout nor close retracts an accepted write.
+  Queued packets stay with the session after an I/O timeout or when you
+  close a manually acquired view. Closing the socket returned by `OpenPacket`
+  ends the session. Session shutdown can drop queued packets before transmission.
 
 ## Configuration and callbacks
 

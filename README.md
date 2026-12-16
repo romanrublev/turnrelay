@@ -54,19 +54,31 @@ coturn, an independent peer and WireGuard in Docker.
 
 ## Open a session
 
-Supply a context with a deadline for the lifetime of the flow. Provide an IP
-and port in `cfg.Server`, your authorized TURN endpoint and credentials, a
-session password for a paired mux server and its verified certificate pin.
+Import `github.com/romanrublev/turnrelay`, `fmt` and `net`. Give `ctx` a deadline
+covering setup and the echo exchange. Set `cfg.Server` to the IP and port of
+a paired mux peer that echoes packets. Supply your authorized TURN endpoint
+and credentials, the peer's session password and its verified certificate pin.
 Keep secrets in the host.
 
 ```go
 pc, err := turnrelay.OpenPacket(ctx, cfg)
 if err != nil {
-    return err
+	return err
 }
 defer pc.Close()
-_, err = pc.WriteTo(payload, net.UDPAddrFromAddrPort(cfg.Server))
-return err
+_, err = pc.WriteTo([]byte("ping"), net.UDPAddrFromAddrPort(cfg.Server))
+if err != nil {
+	return err
+}
+buf := make([]byte, turnrelay.MaxPayload)
+n, _, err := pc.ReadFrom(buf)
+if err != nil {
+	return err
+}
+if string(buf[:n]) != "ping" {
+	return fmt.Errorf("unexpected echo")
+}
+return nil
 ```
 
 Start with one worker per independent flow. The transport accepts 1–1400 bytes

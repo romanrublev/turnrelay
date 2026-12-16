@@ -11,7 +11,7 @@ module. Applications import and register the adapter in Go.
 
 | Host and revision | What the check exercises | Boundary |
 | --- | --- | --- |
-| [Xray-core v26.11.9](../xray/go.mod) · `676eaf66f8f0` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after a host-signaled restart. | Experimental `xray/v0.1.0`. One fixed peer, separate socket per flow. No stock JSON registration, TCP or automatic outage detection. |
+| [Xray-core v26.11.9](../xray/go.mod) · `676eaf66f8f0` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. | Experimental `xray/v0.1.0`. One fixed peer, separate socket per flow. No stock JSON registration or TCP. Automatic outage detection was not tested. |
 | [Xray-core snapshot](../xray/compat/900fb489636b.patch) · `900fb489636b` | `make xray-main` repeats vet and race tests on a temporary copy with changes to the outbound manager and link types. | The patch applies to our adapter only. This snapshot requires that patch. The command pins a commit and does not track a moving branch. |
 | [sing-box v1.14.10](../singbox/go.mod) | `make singbox` tests registration, lifecycle, fixed-peer UDP and optional exit TCP/UDP. `make check-latest` resolves and prints the current stable dependency in a separate host. | Target `singbox/v1.0.0`. Fixed-peer mode allows one active view per outbound. Exit mode requires the matching peer, session password and certificate pin. |
 | [Mihomo v1.19.35](../test/compat/check.sh) | `make mihomo` links the core and exit packages alongside Mihomo's outbound package. | Build check only. No outbound or traffic test. |
