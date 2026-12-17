@@ -1,9 +1,8 @@
-# Go API review for TurnRelay Core v1
+# Go API contract for TurnRelay Core v1
 
-**Unreleased proposal.** This review describes the development tree and
-the interface proposed for host applications. The API freeze and independent
-integration review are still pending. See [migration](migration.md) for
-0.x changes and [protocol](protocol.md) for wire formats.
+**Unreleased candidate.** The source compatibility policy below covers
+every public Go package in the root module. See [migration](migration.md)
+for 0.x changes and [protocol](protocol.md) for wire formats.
 
 ## What a host can depend on
 
@@ -11,19 +10,24 @@ Import `github.com/romanrublev/turnrelay` for one UDP peer per session.
 The host owns routing, identity checks, limits on concurrent sessions and
 their lifetime. The TURN server relays packets to a compatible paired node.
 
-| Import relative to the module | Proposed scope |
+| Import relative to the module | Supported use |
 | --- | --- |
 | Root, `provider`, `provider/static` | Host API for fixed-peer sessions, credential callbacks and the static fetcher. Use keyed struct literals to allow new optional fields. |
 | `obfs.Mode`, `mux.ErrDatagramSize`, `mux.ErrReservedFrame` | Part of the host contract through the root mode alias and observable write errors. Compare errors with `errors.Is`. |
-| Other `obfs` and `mux` exports, `relay`, `credpool`, `exit` | Importable implementation and peer APIs. Direct use requires a separate compatibility review before freeze. The optional exit protocol uses sing metadata and has its own limits. |
-| `obfs/obfstest`, `relay/turntest` | Development fixtures. Keep out of production hosts. |
+| Other `obfs` and `mux` exports, `relay`, `credpool`, `exit` | Low-level APIs for peer implementations and custom transports. Direct callers own composition, authentication, lifetime and resource limits. The optional exit API uses sing metadata and has its own limits. |
+| `obfs/obfstest`, `relay/turntest` | Loopback fixtures for tests only. Their exported declarations have the same compatibility protection. Keep them out of production hosts. |
 
-The [consumer checks](../api_test.go) compile representative host signatures
-and exercise a session. They cannot detect every breaking change to exported
-Go declarations. Treat **all** public packages in a tagged module as a
-compatibility responsibility. Before tagging, decide which lower-level
-APIs to maintain, move behind `internal` or version separately. Moving
-packages later can break host imports, including paired-node builds.
+Throughout v1, keep these import paths public and preserve exported
+declarations and documented behavior. Preserve type identity, constant
+values, fields, signatures, error identities and existing implementations
+of public interfaces. Review additions for source compatibility, including
+struct comparability and zero-value behavior. Deprecate in place. Removing
+an export, moving a package behind `internal` or requiring a new interface
+method needs a new major version. Internal packages, diagnostic strings,
+retry timing and undocumented scheduling details are outside the contract.
+
+The [Xray](../xray/README.md) and [sing-box](../singbox/README.md) adapters
+have separate modules and release policies.
 
 ## Session ownership
 
@@ -77,6 +81,13 @@ worker error and can remain set after recovery. Treat it as diagnostic text.
   close a manually acquired view. Closing the socket returned by `OpenPacket`
   ends the session. Session shutdown can drop queued packets before transmission.
 
+Bound concurrent sessions and outstanding writes in the host. With no
+workers draining the default uplink queue, one session can retain
+`mux.DefaultUplinkQueue` (256) payloads of 1400 bytes each, or 350 KiB of
+payload data. Each blocked writer can hold another copy. Budget separately
+for retries, downlink data, workers, sockets and protocol buffers. Measure
+peak memory under the host's own traffic and failure conditions.
+
 ## Configuration and callbacks
 
 `Connections` defaults to one when zero and supports 1–60 workers.
@@ -99,9 +110,11 @@ Choose exactly one source of authorized TURN credentials.
   Multiple workers can share one credential. Extra IDs do not guarantee
   failover or a call per ID.
 
-Return a `provider.Credential` with a username, password and a nonempty,
-immutable list of usable `host:port` endpoints in `Relays`. Set `Link` to the
-source ID. `FetchedAt` defaults to fetch completion. Return or wrap
+The pool trusts successful callback results and can cache malformed data.
+Validate the username, password and a nonempty list of authorized, usable
+`host:port` endpoints before returning a `provider.Credential`. Set `Link`
+to the source ID. Give the pool an immutable snapshot, copying `Relays`
+if the host will reuse its backing array. Return or wrap
 `provider.ErrRateLimited` to pause new fetches for that pool. Existing
 usable slots may still serve workers. See `Stats().RefreshPausedUntil`.
 
@@ -115,22 +128,39 @@ Make callbacks concurrency-safe. Keep `Logf` fast. Avoid calling Close from work
 callbacks because it waits for those workers. Keep errors and log arguments
 free of credentials, source IDs and tokens. Logs can include relay addresses.
 
-## Findings before freeze
+## Credential lifetime and renewal
 
-- **Corrected in this tree.** Dial errors could expose a typed nil through
-  `net.Conn`. IPv4-mapped peers could select a different network family at
-  acquisition and TURN allocation. [Regression tests](../dialer_test.go)
-  cover nil results, canonical addresses, family selection and zones.
-- **Credential lifetime needs an integrator decision.** The current root
-  pool permits new leases until 7 h 30 min after `FetchedAt` (8 h TTL
-  minus a 30 min margin), subject to failure handling. It has no per-result
-  expiry or proactive refresh guarantee. Successful callback results are
-  trusted and a malformed relay list can be cached. Validate results before
-  returning them. Hosts with shorter lifetimes should plan session renewal
-  or agree on an expiry API before relying on this policy.
-- **Version adapters independently.** [Xray](../xray/README.md) is
-  experimental, accepts an unscoped UDP peer and needs a fresh packet pipe
-  per flow. [sing-box](../singbox/README.md) registers a Go outbound with
-  static credentials. Its default fixed-peer mode shares one Dialer per
-  outbound. Optional exit mode requires a session password and a hex
-  certificate pin. Neither module is part of the root API freeze.
+The host owns rotation and renewal. The root Dialer can reuse a cached
+credential for new leases until 7 h 30 min after `FetchedAt` (8 h TTL
+minus a 30 min margin), subject to failure handling. Supply the actual
+fetch time for cached results. A zero value defaults to callback completion.
+This cutoff does not terminate existing allocations. The candidate has no
+per-result expiry field or proactive refresh guarantee. A handover can
+reuse cached credentials.
+
+For short-lived credentials, check validity before returning them. Set a
+lifetime deadline on `Start` or `OpenPacket` before the earliest provider
+expiry, leaving time for shutdown. If validity changes, cancel the session
+early. Close the Dialer or the socket from `OpenPacket` to wait for workers,
+then open a fresh session with renewed credentials. Allow for packet loss
+and check a new peer reply. A `WaitReady` or I/O deadline alone leaves the
+session running.
+
+## Checking the contract
+
+Run `make api-check` to compare the exports of all three modules against
+the [baseline](../test/compat/testdata/api/v1.txt) and exercise a
+[separate Go host](../test/compat/testdata/host_test.go). Review changes
+under each module's policy before updating the baseline. This comparison
+cannot detect behavioral regressions.
+
+To run the host alone, use `bash test/compat/host.sh`. It creates a temporary module with
+a local replacement and runs under the race detector. The host checks a
+pinned loopback exchange, allocation cleanup and renewal on a second TURN
+endpoint, worker and view limits, and backpressure with a stalled fetcher.
+The [root tests](../api_test.go) also cover representative signatures and
+[peer validation](../dialer_test.go).
+
+These are maintainer tests against the checkout. Third-party integration
+review, published-module verification and host memory measurements require
+separate evidence.
