@@ -9,6 +9,7 @@ credentials or third-party endpoints in tests, fixtures or logs.
 | Command | Scope |
 | --- | --- |
 | `make check` | Vet, race tests, core build, dependency boundary and manifest checks in all three modules |
+| `make api-check` | Compare [public declarations](docs/api-v1.md) and run a separate host under the race detector. Review all changes before updating the snapshot with `go run ./test/compat/testdata/api`. |
 | `make xray` | Embedded Xray v26.11.9 and local peer |
 | `make xray-main` | Pinned Xray development snapshot, temporary adapter patch |
 | `make singbox check-latest` | Pinned and latest stable sing-box |

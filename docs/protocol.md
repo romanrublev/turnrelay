@@ -27,9 +27,11 @@ WireGuard-fronted server. Section 10 describes the optional exit protocol.
 Use one authorized relay with static long-term credentials or supply a
 `provider.Fetcher` callback. Source IDs are opaque to the transport.
 The callback returns credentials and relay addresses. The credential pool
-coordinates renewal, rate limits and allocation quotas. Its default lifetime
-is eight hours with a 30-minute renewal margin. Configure the host to match
-the lifetime of your credentials. No provider login is part of the v1 wire protocol.
+coordinates new leases, rate limits and allocation quotas. The root Dialer
+can reuse a credential for new leases for up to 7 h 30 min after fetching.
+This cutoff does not rotate active sessions. For shorter provider lifetimes,
+[close and reopen the session](api-v1.md#credential-lifetime-and-renewal)
+before expiry. Provider login belongs to the host.
 
 ## 3. Relay (`relay`)
 

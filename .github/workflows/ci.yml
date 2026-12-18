@@ -24,6 +24,7 @@ jobs:
             singbox/go.sum
             xray/go.sum
       - run: make check
+      - run: make api-check
       - name: Check manifests
         run: git diff --exit-code -- '*.mod' '*.sum'
       - name: Exercise embedded Xray repeatedly

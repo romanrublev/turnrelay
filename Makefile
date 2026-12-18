@@ -54,3 +54,10 @@ release-check:
 	python3 test/compat/consumer.py --release
 release-stage:
 	python3 test/compat/consumer.py --stage
+
+.PHONY: api-check
+api-check:
+	@set -e; out=$$(mktemp); trap 'rm -f "$$out"' EXIT; \
+	go run ./test/compat/testdata/api > "$$out"; \
+	diff -u test/compat/testdata/api/v1.txt "$$out"
+	bash test/compat/host.sh

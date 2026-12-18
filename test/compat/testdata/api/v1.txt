@@ -1,0 +1,337 @@
+
+package github.com/romanrublev/turnrelay turnrelay
+type Config struct (comparable=false)
+  Provider string
+  TURNServer string
+  TURNUsername string
+  TURNPassword string
+  Server net/netip.AddrPort
+  Connections int
+  Mode Mode
+  Password string
+  WrapKey []byte
+  ServerFingerprint []byte
+  TURNUDP *bool
+  Logf func(string, ...any)
+  DialContext func(ctx context.Context, network string, address string) (net.Conn, error)
+  Sources []string
+  Fetcher github.com/romanrublev/turnrelay/provider.Fetcher
+const DefaultConnections untyped int = 1
+type Dialer struct (comparable=false)
+func (*Dialer).Close() error
+func (*Dialer).DialContext(ctx context.Context, network string, dest net/netip.AddrPort) (net.Conn, error)
+func (*Dialer).Handover(reason string)
+func (*Dialer).ListenPacket(ctx context.Context, dest net/netip.AddrPort) (net.PacketConn, error)
+func (*Dialer).ServerAddr() *net.UDPAddr
+func (*Dialer).Start(ctx context.Context) error
+func (*Dialer).Stats() Stats
+func (*Dialer).WaitReady(ctx context.Context, n int) error
+var ErrInUse error
+var ErrPeer error
+var ErrTCPUnsupported error
+const MaxConnections untyped int = 60
+const MaxPayload untyped int = 1400
+type Mode = github.com/romanrublev/turnrelay/obfs.Mode
+const ModeDTLS github.com/romanrublev/turnrelay/obfs.Mode = "dtls"
+const ModeSRTP github.com/romanrublev/turnrelay/obfs.Mode = "srtp"
+const ModeWrap github.com/romanrublev/turnrelay/obfs.Mode = "wrap"
+func New(cfg Config) (*Dialer, error)
+func OpenPacket(ctx context.Context, cfg Config) (net.PacketConn, error)
+const ProviderStatic untyped string = "static"
+type Stats struct (comparable=true)
+  Workers int
+  Active int
+  Connecting int
+  Restarts int
+  CredSlots int
+  RefreshPausedUntil time.Time
+  LastError string
+
+package github.com/romanrublev/turnrelay/credpool credpool
+var ErrRelayCooling error
+type Fetcher = github.com/romanrublev/turnrelay/provider.Fetcher
+type Lease struct (comparable=false)
+  Cred github.com/romanrublev/turnrelay/provider.Credential
+  Slot int
+  Index int
+func New(f Fetcher, o Options) *Pool
+type Options struct (comparable=false)
+  Links []string
+  ConnsPerSlot int
+  TTL time.Duration
+  Margin time.Duration
+  CooldownMin time.Duration
+  CooldownMax time.Duration
+  RefreshCooldown time.Duration
+  RelayCooldown time.Duration
+  Now func() time.Time
+  Sleep func(context.Context, time.Duration) error
+  Logf func(string, ...any)
+type Pool struct (comparable=false)
+func (*Pool).Acquire(ctx context.Context, worker int) (*Lease, error)
+func (*Pool).Failed(l *Lease, err error)
+func (*Pool).FailedRelay(l *Lease)
+func (*Pool).Release(l *Lease)
+func (*Pool).Stats() Stats
+type Stats struct (comparable=true)
+  Slots int
+  Active int
+  LastError string
+  RefreshPausedUntil time.Time
+
+package github.com/romanrublev/turnrelay/exit exit
+type Client struct (comparable=false)
+func (*Client).Close() error
+func (*Client).DialContext(ctx context.Context, network string, dest github.com/sagernet/sing/common/metadata.Socksaddr) (net.Conn, error)
+func (*Client).ListenPacket(ctx context.Context, dest github.com/sagernet/sing/common/metadata.Socksaddr) (net.PacketConn, error)
+type ClientOptions struct (comparable=false)
+  Logf func(string, ...any)
+const CmdConnect byte = 1
+func DecodeUDPFrame(b []byte) (assoc uint16, addr github.com/sagernet/sing/common/metadata.Socksaddr, payload []byte, err error)
+type Demux struct (comparable=true)
+func (*Demux).Close() error
+func (*Demux).KCP() net.PacketConn
+func (*Demux).LossRate() float64
+func (*Demux).UDP() net.PacketConn
+func EncodeUDPFrame(assoc uint16, addr github.com/sagernet/sing/common/metadata.Socksaddr, payload []byte) ([]byte, error)
+var ErrFrame error
+var ErrNetwork error
+var ErrPrivateDestination error
+type Instance struct (comparable=false)
+func (*Instance).Addr() net.Addr
+func (*Instance).Close() error
+const KindKCP byte = 0
+const KindUDP byte = 1
+func Listen(ctx context.Context, cfg ListenConfig) (*Instance, error)
+type ListenConfig struct (comparable=false)
+  Address string
+  Mode github.com/romanrublev/turnrelay/obfs.Mode
+  Password string
+  Cert *crypto/tls.Certificate
+  Server ServerOptions
+  ZombieAfter time.Duration
+  AllocationIdleTimeout time.Duration
+  Logf func(string, ...any)
+func NewClient(pipe net.PacketConn, server net.Addr, o ClientOptions) *Client
+func NewDemux(pc net.PacketConn) *Demux
+func NewServer(pc net.PacketConn, o ServerOptions) *Server
+func ReadStreamHeader(r io.Reader) (github.com/sagernet/sing/common/metadata.Socksaddr, error)
+func ServeSOCKS5(ctx context.Context, ln net.Listener, c *Client, logf func(string, ...any)) error
+type Server struct (comparable=false)
+func (*Server).Close() error
+func (*Server).Serve(ctx context.Context) error
+type ServerOptions struct (comparable=false)
+  DialTimeout time.Duration
+  MaxStreams int
+  AllowPrivate bool
+  Bind string
+  UDPTimeout time.Duration
+  Resolver func(ctx context.Context, host string) ([]net/netip.Addr, error)
+  Logf func(string, ...any)
+func WriteStreamHeader(w io.Writer, addr github.com/sagernet/sing/common/metadata.Socksaddr) error
+
+package github.com/romanrublev/turnrelay/mux mux
+type Acquirer interface{Acquire(ctx context.Context, worker int) (*github.com/romanrublev/turnrelay/credpool.Lease, error); Failed(*github.com/romanrublev/turnrelay/credpool.Lease, error); FailedRelay(*github.com/romanrublev/turnrelay/credpool.Lease); Release(*github.com/romanrublev/turnrelay/credpool.Lease)}
+const AuthLen untyped int = 20
+func AuthTag(password string, session [16]byte) []byte
+const DefaultUplinkQueue untyped int = 256
+func EncodeAuth(tag []byte) []byte
+func EncodeHello(session [16]byte) []byte
+func EncodeProbe(seq uint64) []byte
+var ErrAuth error
+var ErrDatagramSize error
+var ErrReservedFrame error
+const HelloLen untyped int = 20
+func IsControl(b []byte) bool
+const MaxPayload untyped int = 1400
+func New(o Options) *Pool
+func NewServer(o ServerOptions) *Server
+type Options struct (comparable=false)
+  Workers int
+  Peer *net.UDPAddr
+  Wrapper github.com/romanrublev/turnrelay/obfs.Wrapper
+  Creds Acquirer
+  TURNUDP bool
+  TURNOverride string
+  ProbeInterval time.Duration
+  HealthProbeInterval time.Duration
+  SuperviseInterval time.Duration
+  ZombieAfter time.Duration
+  StartPacing time.Duration
+  KeepaliveInterval time.Duration
+  HandshakeSlots int
+  UplinkQueue int
+  DownlinkQueue int
+  BackoffMin time.Duration
+  BackoffMax time.Duration
+  Logf func(string, ...any)
+  DialContext func(ctx context.Context, network string, address string) (net.Conn, error)
+  Password string
+func ParseAuth(b []byte) (tag []byte, ok bool)
+func ParseHello(b []byte) (session [16]byte, ok bool)
+func ParseProbe(b []byte) (uint64, bool)
+type Pool struct (comparable=false)
+func (*Pool).Close()
+func (*Pool).Handover(reason string)
+func (*Pool).Read(ctx context.Context) ([]byte, error)
+func (*Pool).Session() [16]byte
+func (*Pool).Start(ctx context.Context)
+func (*Pool).Stats() Stats
+func (*Pool).WaitReady(ctx context.Context, n int) error
+func (*Pool).Write(ctx context.Context, b []byte) error
+const ProbeLen untyped int = 12
+type Server struct (comparable=false)
+func (*Server).Close() error
+func (*Server).Handle(ctx context.Context, conn net.Conn) error
+func (*Server).PacketConn() net.PacketConn
+type ServerOptions struct (comparable=false)
+  Password string
+  AllocationIdleTimeout time.Duration
+  ZombieAfter time.Duration
+  UplinkQueue int
+  DownlinkQueue int
+  Logf func(string, ...any)
+type SessionAddr [16]byte
+func (SessionAddr).Network() string
+func (SessionAddr).String() string
+type Stats struct (comparable=true)
+  Active int
+  Connecting int
+  Restarts int
+  LastError string
+func VerifyAuth(password string, session [16]byte, tag []byte) bool
+
+package github.com/romanrublev/turnrelay/obfs obfs
+func CertFingerprint(cert crypto/tls.Certificate) []byte
+func DeriveWrapKey(password string) ([]byte, error)
+func GenerateServerCert() (crypto/tls.Certificate, error)
+func IsWrapRTP(wire []byte) bool
+func Listen(mode Mode, address string, o ListenOptions) (*Listener, error)
+type ListenOptions struct (comparable=false)
+  Password string
+  WrapKey []byte
+  Video bool
+  Cert *crypto/tls.Certificate
+type Listener struct (comparable=false)
+func (*Listener).Accept(ctx context.Context) (net.Conn, error)
+func (*Listener).Addr() net.Addr
+func (*Listener).Close() error
+func LoadOrCreateCertFile(path string) (crypto/tls.Certificate, error)
+type Mode string
+const ModeDTLS Mode = "dtls"
+const ModeSRTP Mode = "srtp"
+const ModeWrap Mode = "wrap"
+func New(mode Mode, o Options) (Wrapper, error)
+func NewSRTPServerConn(raw net.PacketConn, src net.Addr, dc *github.com/pion/dtls/v3.Conn, rtpCh <-chan []byte) (net.Conn, error)
+func NewWrapCodec(key []byte, video bool) (*WrapCodec, error)
+func NewWrapPacketConn(inner net.PacketConn, codec *WrapCodec) *WrapPacketConn
+type Options struct (comparable=false)
+  Password string
+  WrapKey []byte
+  Video bool
+  HandshakeTimeout time.Duration
+  ServerFingerprint []byte
+type WrapCodec struct (comparable=true)
+func (*WrapCodec).Unwrap(dst []byte, wire []byte) ([]byte, error)
+func (*WrapCodec).Wrap(dst []byte, payload []byte) ([]byte, error)
+const WrapKeyLen untyped int = 32
+type WrapPacketConn struct (comparable=false)
+  (embedded) net.PacketConn
+func (*WrapPacketConn).ReadFrom(b []byte) (int, net.Addr, error)
+func (*WrapPacketConn).WriteTo(b []byte, addr net.Addr) (int, error)
+type Wrapper interface{Client(ctx context.Context, underlay net.PacketConn, peer net.Addr) (net.Conn, error)}
+
+package github.com/romanrublev/turnrelay/obfs/obfstest obfstest
+func ListenDTLS(t *testing.T) *Server
+func ListenSRTP(t *testing.T) *Server
+func ListenSRTPCert(t *testing.T, cert *crypto/tls.Certificate) *Server
+func ListenWrap(t *testing.T, key []byte) *Server
+type Server struct (comparable=true)
+func (*Server).Accept(ctx context.Context) (net.Conn, error)
+func (*Server).Addr() *net.UDPAddr
+func (*Server).Close()
+
+package github.com/romanrublev/turnrelay/provider provider
+type Credential struct (comparable=false)
+  Username string
+  Password string
+  Relays []string
+  Link string
+  FetchedAt time.Time
+func (Credential).Relay(i int) string
+var ErrRateLimited error
+type Fetcher func(ctx context.Context, link string) (Credential, error)
+
+package github.com/romanrublev/turnrelay/provider/static static
+func New(server string, username string, password string) github.com/romanrublev/turnrelay/provider.Fetcher
+
+package github.com/romanrublev/turnrelay/relay relay
+func Allocate(ctx context.Context, o Options) (*Allocation, error)
+type Allocation struct (comparable=true)
+func (*Allocation).Close() error
+func (*Allocation).Keepalive(ctx context.Context, every time.Duration)
+func (*Allocation).Relayed() net.PacketConn
+func (*Allocation).RelayedAddr() net.Addr
+func IsAuthError(err error) bool
+func IsQuotaError(err error) bool
+type Options struct (comparable=false)
+  Server string
+  Username string
+  Password string
+  UDP bool
+  PeerIsIPv6 bool
+  Logger github.com/pion/logging.LoggerFactory
+  DialContext func(ctx context.Context, network string, address string) (net.Conn, error)
+
+package github.com/romanrublev/turnrelay/relay/turntest turntest
+type Server struct (comparable=true)
+  Username string
+  Password string
+  Realm string
+func (*Server).Addr() string
+func (*Server).Allocations() int
+func (*Server).Restart(t testing.TB)
+func (*Server).SetQuota(n int)
+func Start(t testing.TB) *Server
+func StartTCP(t testing.TB) *Server
+
+package github.com/romanrublev/turnrelay/xray xray
+var ErrTarget error
+type Handler struct (comparable=false)
+func (*Handler).Close() error
+func (*Handler).Dispatch(ctx context.Context, link *github.com/xtls/xray-core/transport.Link)
+func (*Handler).ProxySettings() *github.com/xtls/xray-core/common/serial.TypedMessage
+func (*Handler).SenderSettings() *github.com/xtls/xray-core/common/serial.TypedMessage
+func (*Handler).Start() error
+func (*Handler).Tag() string
+func New(tag string, peer net.Addr, open OpenPacket) (*Handler, error)
+type OpenPacket func(context.Context) (net.PacketConn, error)
+
+package github.com/romanrublev/turnrelay/singbox singbox
+func NewOutbound(ctx context.Context, router github.com/sagernet/sing-box/adapter.Router, logger github.com/sagernet/sing-box/log.ContextLogger, tag string, options TurnrelayOutboundOptions) (github.com/sagernet/sing-box/adapter.Outbound, error)
+type Outbound struct (comparable=false)
+  (embedded) github.com/sagernet/sing-box/adapter/outbound.Adapter
+func (*Outbound).Close() error
+func (*Outbound).DialContext(ctx context.Context, network string, destination github.com/sagernet/sing/common/metadata.Socksaddr) (net.Conn, error)
+func (*Outbound).ListenPacket(ctx context.Context, destination github.com/sagernet/sing/common/metadata.Socksaddr) (net.PacketConn, error)
+func (*Outbound).Start(stage github.com/sagernet/sing-box/adapter.StartStage, scope *github.com/sagernet/sing-box/adapter.Scope) error
+func RegisterOutbound(registry *github.com/sagernet/sing-box/adapter/outbound.Registry)
+const ServerTypeExit untyped string = "exit"
+const ServerTypeWireGuard untyped string = "wireguard"
+type TurnrelayOutboundOptions struct (comparable=false)
+  (embedded) github.com/sagernet/sing-box/option.DialerOptions
+  (embedded) github.com/sagernet/sing-box/option.ServerOptions
+  Provider string "json:\"provider,omitempty\""
+  CallLink string "json:\"call_link,omitempty\""
+  CallLinks []string "json:\"call_links,omitempty\""
+  TURNServer string "json:\"turn_server,omitempty\""
+  TURNUsername string "json:\"turn_username,omitempty\""
+  TURNPassword string "json:\"turn_password,omitempty\""
+  Connections int "json:\"connections,omitempty\""
+  Mode string "json:\"mode,omitempty\""
+  Password string "json:\"password,omitempty\""
+  Captcha string "json:\"captcha,omitempty\""
+  UDP *bool "json:\"udp,omitempty\""
+  ServerType string "json:\"server_type,omitempty\""
+  ServerFingerprint string "json:\"server_fingerprint,omitempty\""
+const TypeTurnrelay untyped string = "turnrelay"
