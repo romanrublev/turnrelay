@@ -13,7 +13,7 @@
 - **Go hosts** can call `OpenPacket` for one flow or manage the pool with
   `Start`, `WaitReady`, `Stats`, `Handover` and `Close`. The core now uses
   `netip.AddrPort` and accepts static TURN credentials or a host callback.
-  The [Go API](docs/api-v1.md) is still under review.
+  The [v1 compatibility policy](docs/api-v1.md) covers every public package in the core module.
 - **sing-box** targets `singbox/v1.0.0`. The adapter follows the 1.14.10
   lifecycle and supports connected UDP through the optional exit. Exit
   profiles now require a session password and a verified certificate pin.

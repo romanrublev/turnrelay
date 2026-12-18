@@ -91,5 +91,7 @@ describes rollback in VPNRouter. Cross-testing with its binaries is pending.
 On 14 November hl2mp proposed multiple server passwords and live reload in
 [PR #1](https://github.com/romanrublev/turnrelay/pull/1). It closed without merging.
 
-The [release checklist](release-v1.md) still calls for API review, independent
-host validation and a verified 24-hour run on the intended revision.
+The [API contract](api-v1.md) covers all public core packages. Run
+`make api-check` to check declarations and exercise a separate Go host.
+[Release checks](release-v1.md) still include an independent integrator
+and a verified 24-hour run on the intended revision.
