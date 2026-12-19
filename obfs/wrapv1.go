@@ -1,7 +1,7 @@
 package obfs
 
 // WDTT-WRAP-v1 envelope, designed to be wire compatible with
-// amurcanov/proxy-turn-vk-android (ported from android-client/obfs.go,
+// amurcanov/proxy-turn-vk-android (ported from android-client/obfs.go and wrap.go,
 // GPL-3.0); not yet verified against a WDTT server, only against the
 // in-process counterpart in obfstest. Each datagram becomes one RTP-looking
 // packet: 12-byte header, ChaCha20-Poly1305 ciphertext, random padding and a
