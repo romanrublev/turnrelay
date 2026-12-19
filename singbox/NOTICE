@@ -1,0 +1,12 @@
+TurnRelay sing-box adapter
+Copyright (c) 2026 Roman Rublev
+GNU General Public License v3.0. See LICENSE.
+
+Changes on 21 December 2026 include lifecycle and UDP session management.
+These designs drew on PavelLizunov/sing-box-vpnctl at revision
+bf70c45e8759e328e250ba7eab6d61e4202005d0. That fork and the separately
+imported sing-box carry the notice Copyright (C) 2022 by nekohasekai,
+GNU General Public License version 3 or later.
+
+See the TurnRelay core module's docs/attribution.md and NOTICE for the
+paired transport's separate provenance.

@@ -1,23 +1,35 @@
-turnrelay
+TurnRelay Core
 Copyright (c) 2026 Roman Rublev
 
 Licensed under the GNU General Public License v3.0 (see LICENSE).
+This source distribution contains changes made on 21 December 2026.
+See CHANGELOG.md and docs/attribution.md for scope and comparison revisions.
 
-This project reuses ideas and, where noted in file headers, code from:
+- cacggghp/vk-turn-proxy. TURN allocation flow and the former 0.x login
+  implementation. Its client/main.go credits The Pion community (MIT).
+- anton48/vk-turn-proxy-ios. Credential pool policy and a reference for
+  the framing of our independently implemented DTLS-SRTP transport.
+- anton48/vk-turn-proxy. Server group and probe formats used as references
+  by mux/control.go and as a separate interoperability test peer.
+- amurcanov/proxy-turn-vk-android. The WDTT-WRAP-v1 port in obfs/wrapv1.go
+  follows android-client/obfs.go and wrap.go. These four upstream projects
+  carry the GNU General Public License v3.0 at their respective roots.
+- PavelLizunov/sing-box-vpnctl at bf70c45e8759e328e250ba7eab6d61e4202005d0.
+  Design references for sing-box startup, connected UDP, association lifetime,
+  cancellation and recovery in exit, mux and obfs/listener.go. See
+  docs/vpnrouter-review.md. The upstream fork carries the sing-box notice
+  Copyright (C) 2022 by nekohasekai, GPL version 3 or later.
 
-- cacggghp/vk-turn-proxy (GPL-3.0): TURN allocation flow and the 0.x credential chain.
-- anton48/vk-turn-proxy-ios (GPL-3.0; pkg/proxy/srtpwrap is MIT): DTLS-SRTP framing,
-  credential pool policy, group hello and probe-echo control frames, the
-  credential provider in the 0.x branch.
-- amurcanov/proxy-turn-vk-android (GPL-3.0): WDTT-WRAP-v1 envelope.
+The experimental external Xray adapter uses Xray-core (MPL-2.0) via public
+interfaces. No engine sources are vendored here. No code from amurcanov/csqtt
+(PolyForm Noncommercial 1.0.0) is used.
 
-No code from amurcanov/csqtt (PolyForm Noncommercial 1.0.0) is used.
+For the Pion client reference, the file-specific notice follows.
 
-The sing-box lifecycle, connected UDP and association lifetime changes draw
-on the TurnRelay integration in PavelLizunov/sing-box-vpnctl (GPL-3.0),
-revision bf70c45e8759e328e250ba7eab6d61e4202005d0. See docs/vpnrouter-review.md.
+Copyright (c) 2023 The Pion community <https://pion.ly>
 
-The v1 reliability work in exit/, mux/ and obfs/listener.go was informed
-by the same VPNRouter integration. The Go adapter in xray/ uses Xray-core
-(MPL-2.0) via public interfaces. Xray-core is a module dependency and is
-not vendored here. See docs/xray.md for the integration status.
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

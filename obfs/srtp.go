@@ -2,7 +2,7 @@ package obfs
 
 // DTLS-SRTP mode. Independent implementation from RFC 3550, RFC 3711 and
 // RFC 5764 with pion/dtls, pion/rtp and pion/srtp, following the framing of
-// anton48/vk-turn-proxy-ios pkg/proxy/srtpwrap (MIT): PT 100, demux on the
+// anton48/vk-turn-proxy-ios pkg/proxy/srtpwrap. PT 100, demux on the
 // first byte, one RTP packet per datagram.
 
 import (
