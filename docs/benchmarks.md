@@ -66,3 +66,51 @@ server expires it. The default authenticated idle timeout is 90 seconds.
 The first good reply does not establish sustained recovery. These are
 controlled local trials with two server implementations. Independent hosts,
 bidirectional impairment and longer measurements remain release checks.
+
+## Short host memory check
+
+The separate [Go host](../test/compat/testdata/host_test.go) checks two
+successive pinned sessions on different local TURN endpoints, closes their
+allocations and fills a stalled single-worker queue. Each queue entry in
+this test carries 1400 bytes. The 256 queued payloads alone represent
+358,400 bytes before slice, pool and protocol overhead.
+
+On 2026-12-21 at `82c59d5`, Go 1.27.2 on macOS arm64, a test binary built
+without the race detector gave these process-wide high-water marks.
+Each cell covers three fresh processes. Use the maximum resident set size
+from macOS `/usr/bin/time -l` in bytes, divided by 1,048,576.
+
+| Repetitions per process | Median peak RSS | Range |
+| ---: | ---: | ---: |
+| 1 | 15.17 MiB | 15.12–15.52 MiB |
+| 50 | 19.16 MiB | 18.73–19.70 MiB |
+
+To reproduce from the repository root with Go and a populated module cache
+or network access, use an empty temporary module.
+
+```sh
+(
+  set -eu
+  export GOWORK=off
+  root=$PWD
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  cp test/compat/testdata/host_test.go "$tmp/"
+  cd "$tmp"
+  go mod init example.org/host
+  mod=github.com/romanrublev/turnrelay
+  go mod edit -require="$mod@v1.0.0" -replace="$mod=$root"
+  go mod tidy
+  go test -mod=readonly -c -o host.test .
+  for n in 1 50; do
+    for i in 1 2 3; do
+      /usr/bin/time -l ./host.test -test.count="$n" -test.timeout=90s
+    done
+  done
+)
+```
+
+The measurements include Go, both relay fixtures, the paired node and the
+test harness. Repetitions are sequential. These figures cannot predict
+per-flow cost, concurrent host capacity, long-term retention or a deployed
+engine's peak memory. Measure the complete host under its own flow limit.
