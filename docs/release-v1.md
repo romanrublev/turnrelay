@@ -40,7 +40,8 @@ outside the tracked tree. Record the Git revision, toolchain and platform.
 | `make integration impairment` | Independent coturn exchange, controlled losses and first response after handover |
 | `make bench` and `make soak SOAK=24h` | Benchmark results, verified datagram count, Go heap and goroutine samples, and final exit status |
 | Independent OS sampler during the soak | CPU and RSS samples for the test process |
-| `make inventory` | External module versions and checksums of license and notice files for the four imports |
+| `make api-check` | Export comparison, pinned exchange, renewal, allocation cleanup and queue limits in a separate Go host |
+| `make inventory notices` | External module versions, checksums and a local archive of license and notice files for the four imports |
 
 `make soak` reports only Go-level metrics and datagram counts. On macOS or
 Linux, find the `turnrelay.test` process running `TestSoak` in a second
@@ -71,23 +72,26 @@ must match. Keep the output local. It contains no public proxy checksums
 and creates no tags. Dependencies outside this project must be cached or
 downloadable.
 
-## Attribution review
+## API, attribution and client handoff
 
-Use [NOTICE](../NOTICE) and the original source comments as the starting point.
+The [v1 compatibility policy](api-v1.md) covers every public core package.
+Review any declaration change reported by `make api-check` before updating
+the baseline. The separate host tests worker limits, queue pressure and
+renewal. [Process measurements](benchmarks.md#short-host-memory-check)
+cover a sequential loopback workload. Confirm concurrent costs and provider
+deadlines with the actual integrator.
 
-| Files | Evidence and review scope |
-| --- | --- |
-| `relay/relay.go`, `credpool/pool.go` | TURN allocation flow and credential pooling policy. Compare the attributed projects with the final code, excluding removed provider login. |
-| `mux/control.go`, `obfs/srtp.go` | Group and probe formats, RTP framing. Verify the precise original repositories and notices for any reused source. |
-| `obfs/wrapv1.go` | The file identifies a port from the Android implementation. Retain its origin and license information. |
-| `exit/`, `mux/`, `obfs/listener.go`, `singbox/outbound.go` | VPNRouter design references and [comparison record](vpnrouter-review.md). |
-| `xray/handler.go` | Public manager API. Review the [Xray license](https://github.com/XTLS/Xray-core/blob/v26.11.9/LICENSE) for the actual host build. |
+Use the [source review](attribution.md) for the comparison revisions, original
+notices and host-specific distribution steps. Run `make notices` for every
+target and keep the resulting ZIP under `dist/notices/`. It records the
+four production imports, not the contents of a downstream application.
 
-The inventory uses production imports on the current platform, without
-tests. A missing notice is visible as an empty map. Check nested notices,
-build tags, source ancestry, bundled binaries and the final host separately.
-A module-root file hash alone does not establish redistribution rights.
-No license change is proposed.
+The companion Homebrew tap keeps the CLI and tray on v0.7.0-beta. The two
+arm64 asset digests match their pins. Both binaries have a modified-worktree
+stamp. Do not claim reproducible builds from the tag alone. Verify the tap
+transition and the [rollback instructions](migration.md) before changing
+main. Publishing the tap and exercising a real daemon migration require
+separate authorization.
 
 ## Decision before tagging
 

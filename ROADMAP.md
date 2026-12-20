@@ -31,8 +31,11 @@ See the [release draft](docs/release-notes-v1.md) and [verification procedure](d
 - [ ] Complete the 24-hour soak and review CPU, RSS, heap and goroutines.
       Repeat on independent hosts. Investigate sustained regressions above
       5% in p95 or throughput and quantify losses during full bursts.
-- [ ] Verify API and memory limits with an independent integrator.
-      Confirm the legacy tap transition, provenance and distribution terms.
+- [x] Record the [API contract](docs/api-v1.md), test a separate host,
+      measure its peak RSS and [review source attribution](docs/attribution.md).
+      Check the pinned CLI and tray archives locally.
+- [ ] Validate memory limits and credential renewal with an independent
+      integrator. Verify the tap rollout and the final host's distribution terms.
 - [ ] Validate published versions from clean consumers before releasing
       each adapter. Keep experimental Xray on its own version line.
 

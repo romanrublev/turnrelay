@@ -16,6 +16,7 @@ credentials or third-party endpoints in tests, fixtures or logs.
 | `make consumers` | Python 3, Git and Go. Tests checked-in package contents via an isolated file proxy. Stage new files before running. |
 | `make candidate` | Simulate versioned imports without local replacements in the temporary manifests. |
 | `make release-check` | Check the [target versions](release/versions.json) in three temporary hosts, including the core alone. |
+| `make notices` | Collect [production notices](docs/attribution.md) and SHA-256 digests for the target in `dist/notices/`. |
 | `make release-stage` | Repeat target imports and [save local manifests](docs/release-v1.md#prepare-local-manifests) from a clean checkout. |
 | `make mixed` | Both directions between 0.7.0-beta and v1. Requires the 0.7.0-beta commit in local Git history. |
 | `make impairment` | Controlled drops, delay and handover on local Pion and coturn. Requires Docker. |
