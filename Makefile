@@ -61,3 +61,8 @@ api-check:
 	go run ./test/compat/testdata/api > "$$out"; \
 	diff -u test/compat/testdata/api/v1.txt "$$out"
 	bash test/compat/host.sh
+
+.PHONY: notices
+notices:
+	@set -e; os=$$(go env GOOS); arch=$$(go env GOARCH); \
+	python3 test/compat/inventory.py --bundle "dist/notices/$$os-$$arch.zip"
