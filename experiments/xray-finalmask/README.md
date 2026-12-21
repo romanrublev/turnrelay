@@ -14,6 +14,10 @@ The [two-node Docker experiment](NODES.md) compares end-to-end recovery
 with socket silence under delay, loss and short outages. Run
 `make xray-nodes` with the local image described there.
 
+The [two-host UDP trial](WAN.md) tested one TURN restart on a WAN
+route through a VPN. The [minimal Xray test](testdata/peer-contract/)
+isolates mKCP peer identity without a relay or a TurnRelay dependency.
+
 ## Reproduce
 
 From the repository root with Go 1.27 and a C compiler, run
@@ -26,7 +30,7 @@ FINALMASK_CLIENTS=50 go test -race -v -count=3 -run '^TestMKCPMultiClientAuto$' 
 FINALMASK_RESTARTS=5 go test -race -v -count=1 -run '^TestMKCPAutoRecovery$' .
 ```
 
-All sockets in the tests use IPv4 loopback. The fixture starts Pion TURN,
+The commands above use IPv4 loopback. The fixture starts Pion TURN,
 generates a DTLS certificate, pins its fingerprint and authenticates the
 mux sessions with a test password. The default fixture timeout is 15 s.
 The repeated recovery test budgets 15 s per restart. Once dependencies
@@ -89,12 +93,15 @@ a general UDP proxy, platform routing or Xray socket options.
   and sends only to that exit.
 - mKCP indexes a conversation by IP, port and conversation number.
   The server maps each live `mux.SessionAddr` to a synthetic address in
-  127/8. These addresses are metadata only. They appear in `RemoteAddr`.
+  `2001:db8::/32` with port 1, starting at `[2001:db8::1]:1`. No IPv6
+  socket is required. These addresses appear in `RemoteAddr` as metadata.
   Never treat them as proof that a client is local. The table keeps at most
   256 routes per listener. It checks `HasSession` on reads and replies
   and reclaims expired routes on admission. The mux grace period keeps
   routes alive during reconnects. A retired address never goes to another
-  session on that listener. Excess arrivals are dropped without stopping
+  session on that listener. The mapping assumes independent sessions have
+  distinct IDs. If a host reuses an ID between checks, `HasSession`
+  cannot distinguish generations. Excess arrivals are dropped without stopping
   existing readers. This bound applies to the mapping, not TURN allocation
   quotas or the number of sessions in the underlying mux.
 - A zero prefix keeps data distinct from reserved mux messages. Both
@@ -112,19 +119,21 @@ session a request has prefix 1, version 1 and a fresh 14-byte nonce.
 The matching server answers on the same session with prefix 2 and the
 same version and nonce. The reader consumes these frames below mKCP.
 Only a matching reply less than two seconds old counts. After four seconds
-of silence, the monitor asks Core to hand over the path. With no valid
+of silence, the monitor checks replies already queued during sampling
+before asking Core to hand over the path. With no valid
 reply the retry interval is at least eight seconds. An inactive pool is
 left to Core. An unrelated worker restart cannot refresh the observation
 window of a multi-worker pool. Probes check the session as a whole,
 not each allocation separately.
 
 Both ends need continuous packet reads. Use a matching upgraded server.
-An old server silently drops the probes. Delayed responses or a stalled
-reader can cause unnecessary handovers. Canceling the dial context ends
+An old server silently drops the probes. Delayed responses, a stalled
+reader, a full reply queue or expired write deadlines can cause
+unnecessary handovers. Canceling the dial context ends
 the packet view. The host still closes the dialer. A new server accepts
 ordinary `Client` traffic without requiring any probes.
 
-**Socket-silence control.** The previous experiment pairs `Client` with
+**Deprecated socket-silence control.** The previous experiment pairs `Client` with
 `cfg.DialContext = finalmask.DialWithRecovery`. It closes a UDP socket
 after three seconds without an incoming packet. TURN control traffic can
 keep the socket active even when the exit cannot reply. Do not combine
@@ -134,7 +143,7 @@ allocations in some socket-timeout trials. See [measurements](NODES.md).
 Loopback tests use two-second allocation idle expiry at the exit.
 The two-node lab uses five seconds. Neither establishes behavior after
 an exit restart or mux session expiry. Tests force mKCP termination.
-`TestMKCPPathRecovery` checks end-to-end recovery on the original stream.
+`TestMKCPPathRecovery` checks two consecutive restarts on the original stream.
 `TestPathIdle` verifies that healthy idle readers do not trigger handover.
 
 - `TestMKCPHandover` and `TestMKCPAutoRecovery` verify 32 KiB each way

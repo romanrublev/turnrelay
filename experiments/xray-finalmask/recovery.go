@@ -20,6 +20,10 @@ type watchedTURN struct{ net.Conn }
 
 // DialWithRecovery is an opt-in turnrelay.Config.DialContext for resolved
 // UDP TURN endpoints. Its three-second silence policy is tuned for loopback.
+//
+// Deprecated: Retained as a loopback comparison control. TURN traffic
+// can hide a lost path and early socket closure can delay allocation
+// cleanup. Use ClientWithRecovery with a cooperating exit instead.
 func DialWithRecovery(ctx context.Context, network, addr string) (net.Conn, error) {
 	if network != "udp" && network != "udp4" && network != "udp6" {
 		return nil, turnrelay.ErrTCPUnsupported
