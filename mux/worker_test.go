@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -368,6 +369,42 @@ func TestWorkerRestartsOnStalledRelayWrite(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("stalled relay never restarted the worker: %+v", p.Stats())
+}
+
+func TestHandoverAtWorkerReady(t *testing.T) {
+	ts := turntest.Start(t)
+	readyAgain := make(chan struct{})
+	var p *Pool
+	p = New(Options{
+		Workers: 1, Peer: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, Wrapper: &echoWrapper{},
+		Creds:   staticCreds{provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}}},
+		TURNUDP: true, BackoffMin: time.Minute, BackoffMax: time.Minute,
+		Logf: func(format string, _ ...any) {
+			// The worker logs synchronously after announcing readiness and
+			// before waiting for signals. Force the path change in that gap.
+			if !strings.Contains(format, " up via ") {
+				return
+			}
+			switch p.Stats().Restarts {
+			case 0:
+				p.Handover("test: worker just became ready")
+			case 1:
+				close(readyAgain)
+			}
+		},
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	defer p.Close()
+	p.Start(ctx)
+	select {
+	case <-readyAgain:
+		if err := p.Stats().LastError; err != "" {
+			t.Fatalf("handover recorded a relay error: %s", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("worker missed handover at readiness: %+v", p.Stats())
+	}
 }
 
 // TestHandoverRestartsWithoutCoolingRelays: when the path changes, every

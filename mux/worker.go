@@ -12,18 +12,13 @@ import (
 	"github.com/romanrublev/turnrelay/relay"
 )
 
-// errEvicted is the sentinel a worker's evict watcher pushes when the
-// supervisor retires its relay. once() maps it to a deliberate teardown.
-var errEvicted = errors.New("mux: worker evicted by supervisor")
-
 // errWriteStalled is what the write watchdog reports when a relay stopped
 // taking bytes: the session is torn down so the blocked write unwinds and the
 // worker reconnects, instead of sitting "active" and carrying nothing.
 var errWriteStalled = errors.New("mux: relay stopped accepting writes")
 
-// errHandover is what the handover watcher reports when the path under the
-// pool changed. The relay is not at fault, so the session is simply rebuilt on
-// the new path without cooling the relay or climbing the backoff ladder.
+// errHandover reports a path change. Rebuild the session on the new path
+// without cooling the relay or climbing the backoff ladder.
 var errHandover = errors.New("mux: path changed, re-establishing")
 
 type worker struct {
@@ -83,6 +78,12 @@ func nextBackoff(prev time.Duration, healthy bool, minB, maxB time.Duration) tim
 // session got as far as the active state, which run uses to reset backoff.
 func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	p := w.pool
+	// A fresh attempt already uses the current path. Keep any handover
+	// that arrives during setup, including just after WaitReady returns.
+	select {
+	case <-p.restart[w.id]:
+	default:
+	}
 	lease, err := p.o.Creds.Acquire(ctx, w.id)
 	if err != nil {
 		return false, err
@@ -141,7 +142,7 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	// check, so nothing else would ever notice. The watchdog closes the conn
 	// itself: that is what unwedges the stuck write, including one in the hello
 	// below, before the worker is even active.
-	errCh := make(chan error, 5)
+	errCh := make(chan error, 4)
 	var uplinkWrite, probeWrite writeGuard
 	go func() {
 		t := time.NewTicker(writeWatchInterval)
@@ -176,6 +177,11 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 			return false, authErr
 		}
 	}
+	// Only evictions of the new active relay should cool this lease.
+	select {
+	case <-p.evict[w.id]:
+	default:
+	}
 	reached = true
 	p.active.Add(1)
 	p.broadcastReady()
@@ -190,31 +196,6 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 
 	var lastInbound atomic.Int64
 	lastInbound.Store(time.Now().UnixNano())
-
-	// Drop any eviction signal left over from a previous session, then watch
-	// for a fresh one from the supervisor.
-	select {
-	case <-p.evict[w.id]:
-	default:
-	}
-	// Drop a stale handover signal the same way, then watch for both: an
-	// eviction (this relay is bad) and a handover (the path is gone). The
-	// handover closes the conn, since a write onto a vanished path can block.
-	select {
-	case <-p.restart[w.id]:
-	default:
-	}
-	go func() {
-		select {
-		case <-wctx.Done():
-			errCh <- nil
-		case <-p.evict[w.id]:
-			errCh <- errEvicted
-		case <-p.restart[w.id]:
-			_ = conn.Close()
-			errCh <- errHandover
-		}
-	}()
 
 	// uplink: steal from the shared queue
 	go func() {
@@ -327,12 +308,15 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 		}
 	}()
 
-	err = <-errCh
-	if errors.Is(err, errEvicted) {
-		// Deliberate retire: the deferred cleanup cools the relay, and run
-		// treats a nil error as a healthy session so it re-acquires promptly.
+	// Only this attempt may consume its signals. In particular, decide on
+	// handover before Close can wake a blocked reader or writer with an error.
+	select {
+	case err = <-errCh:
+	case <-p.evict[w.id]:
 		evicted = true
-		err = nil
+	case <-p.restart[w.id]:
+		err = errHandover
+		_ = conn.Close()
 	}
 	cancel()
 	_ = conn.SetReadDeadline(time.Now())
