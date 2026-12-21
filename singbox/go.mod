@@ -60,5 +60,3 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 )
-
-replace github.com/romanrublev/turnrelay => ..
