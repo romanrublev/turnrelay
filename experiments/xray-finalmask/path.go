@@ -125,9 +125,9 @@ func (c *pathConn) monitor(ctx context.Context, peer net.Addr, d pathDialer) {
 		case <-tick.C:
 			st := d.Stats()
 			now := time.Now()
-			// Give each active allocation a full observation window. Core
-			// already retries setup failures and inactive workers.
-			if st.Active == 0 || st.Restarts != restarts {
+			// Only a single worker's restart identifies a new active path.
+			// In larger pools, failed setups on another worker also count.
+			if st.Active == 0 || (st.Workers == 1 && st.Restarts != restarts) {
 				restarts = st.Restarts
 				last = time.Time{}
 				clear(pending)

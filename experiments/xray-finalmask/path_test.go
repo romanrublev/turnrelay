@@ -58,15 +58,15 @@ func TestPathIdle(t *testing.T) {
 
 type pathStub struct {
 	net.PacketConn
-	active, restarts    atomic.Int32
-	handovers, attempts atomic.Int32
-	writes              chan pathFrame
-	closed              chan struct{}
-	incoming            [][]byte
+	workers, active, restarts atomic.Int32
+	handovers, attempts       atomic.Int32
+	writes                    chan pathFrame
+	closed                    chan struct{}
+	incoming                  [][]byte
 }
 
 func (s *pathStub) Stats() turnrelay.Stats {
-	return turnrelay.Stats{Active: int(s.active.Load()), Restarts: int(s.restarts.Load())}
+	return turnrelay.Stats{Workers: int(s.workers.Load()), Active: int(s.active.Load()), Restarts: int(s.restarts.Load())}
 }
 func (s *pathStub) Handover(string) { s.handovers.Add(1) }
 func (s *pathStub) Close() error {
@@ -94,6 +94,7 @@ func (s *pathStub) ReadFrom(p []byte) (int, net.Addr, error) {
 func newPathStub(t *testing.T, ctx context.Context, capacity int) (*pathStub, *pathConn) {
 	t.Helper()
 	s := &pathStub{writes: make(chan pathFrame, capacity), closed: make(chan struct{})}
+	s.workers.Store(1)
 	s.active.Store(1)
 	c := watchPath(ctx, s, nil, s)
 	t.Cleanup(func() { c.Close() })
@@ -194,6 +195,21 @@ func TestPathCoreReconnect(t *testing.T) {
 		s.checkAfter(t, pathSilence, 0)
 		c.Close()
 		s.checkAfter(t, pathCooldown, 0)
+	})
+}
+
+func TestPathOtherWorkerRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := newPathStub(t, t.Context(), 64)
+		s.workers.Store(2)
+		// One silent active worker, while the other repeatedly fails setup.
+		s.checkAfter(t, pathInterval, 0)
+		for range 3 {
+			s.restarts.Add(1)
+			s.checkAfter(t, pathSilence/4, 0)
+		}
+		s.restarts.Add(1)
+		s.checkAfter(t, pathSilence/4, 1)
 	})
 }
 
