@@ -1,6 +1,34 @@
 # Xray-core integration decision
 
-**Local proposal.** No issue, patch or PR has been sent to XTLS.
+The [external outbound](../xray/README.md) pairs Core v1.0.1 with the
+experimental `xray/v0.1.1` Go module. Register it in an embedded Xray-core
+v26.11.9 instance. Stock JSON alone cannot load it. No issue, patch or PR
+has been sent to XTLS.
+
+## Try the paired outbound
+
+From the repository root with Go 1.27, run `make xray-paired` or
+`(cd examples/xray-paired && go run .)`. The [standalone example](../examples/xray-paired/README.md)
+uses the published modules. It checks replies on two independent Xray UDP
+flows before and after restarting a local Pion TURN server. The host retains
+a dialer per flow and signals `Handover` explicitly. A successful TurnRelay
+write only confirms queueing. Check an application reply after switching paths.
+
+## Try UDP FinalMask separately
+
+`make xray-finalmask` runs the [loopback mKCP experiment](../experiments/xray-finalmask/README.md)
+with client and server on the pinned Xray `main` snapshot `900fb489636b`.
+The test checks 32 KiB in each direction on one mKCP stream before and
+after a local TURN restart. The host calls `Handover` on the paired
+TurnRelay session.
+The experiment controls both endpoints and requires a C compiler for the
+race detector. Its scope excludes arbitrary UDP destinations and stock JSON
+configuration.
+
+The experiment and the outbound have separate Go modules and Xray versions.
+Use `make xray-main` for the outbound compatibility check on the same
+snapshot. That check applies an adapter patch in a temporary directory.
+It does not exercise FinalMask.
 
 ## Why an external outbound
 
@@ -11,14 +39,14 @@ That is a useful baseline for standard UDP destinations.
 
 TurnRelay owns a session with one specific remote node. The node speaks
 TurnRelay framing, including session and probe messages. Passing arbitrary
-destinations to this pipe would lose the destination contract. The prototype
+destinations to this pipe would lose the destination contract. The adapter
 therefore registers a fixed-peer outbound through Xray's public manager.
 Each flow gets its own socket and receive queue. The host chooses how many
 sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
 
 ## Evidence and limits
 
-- [Executable example](../xray/turnrelay_test.go) uses the real Xray dispatcher,
+- [Adapter integration test](../xray/turnrelay_test.go) uses the real Xray dispatcher,
   Pion TURN, a local SRTP listener and an authenticated mux peer. It checks
   both the request and its reply.
 - [Adapter tests](../xray/handler_test.go) cover isolation, rejection of
@@ -28,8 +56,8 @@ sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
   [pinned development revision](https://github.com/XTLS/Xray-core/tree/900fb489636b89cb83a7f95c2793b08757f2b0bb)
   exposes the manager on the instance and uses `buf.Link`. The compatibility
   check patches a temporary **adapter** copy. No fork of Xray is required.
-- The prototype does not implement a stock JSON transport, a TCP outbound,
-  arbitrary destination UDP, or built-in FinalMask support.
+- The released outbound supports fixed-peer UDP only. It has no TCP or
+  FinalMask support. Neither loopback exercise measures WAN recovery.
 
 ## Maintainer handoff
 
@@ -39,7 +67,7 @@ The [discussion draft](xray-discussion.md) asks for design guidance. On
 describes the move to the owner context and server-specific credentials.
 Recheck its status before posting. No benchmark here measures that PR.
 
-| Contract | Standard TURN proposal | Paired prototype |
+| Contract | Standard TURN proposal | Paired outbound |
 | --- | --- | --- |
 | Routing | UDP destinations retained | One configured IP and port, checked on every override |
 | Lifetime | Allocation shared by outbound sessions | Separate flow context and receive queue |
