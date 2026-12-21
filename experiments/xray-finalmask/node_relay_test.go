@@ -19,10 +19,11 @@ type relayNode struct {
 	exit             net.IP
 	link             relayLink
 	server           *turn.Server
+	client           atomic.Pointer[net.UDPAddr]
 	created, deleted atomic.Int64
 }
 
-func (r *relayNode) start(t *testing.T) {
+func (r *relayNode) start(t *testing.T) *relaySocket {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", r.addr)
 	if err != nil {
@@ -44,7 +45,11 @@ func (r *relayNode) start(t *testing.T) {
 			PermissionHandler:     func(_ net.Addr, peer net.IP) bool { return peer.Equal(r.exit) },
 		}},
 		EventHandler: turn.EventHandler{
-			OnAllocationCreated: func(_, _ net.Addr, _, _, _ string, _ net.Addr, _ int) { r.created.Add(1) },
+			OnAllocationCreated: func(src, _ net.Addr, _, _, _ string, _ net.Addr, _ int) {
+				client, _ := src.(*net.UDPAddr)
+				r.client.Store(client)
+				r.created.Add(1)
+			},
 			OnAllocationDeleted: func(_, _ net.Addr, _, _, _ string) { r.deleted.Add(1) },
 		},
 	})
@@ -52,6 +57,7 @@ func (r *relayNode) start(t *testing.T) {
 		_ = socket.Close()
 		t.Fatal(err)
 	}
+	return socket
 }
 
 func (r *relayNode) close(t *testing.T) {
@@ -122,7 +128,7 @@ func TestNodeRelay(t *testing.T) {
 	drop := relayInt(t, "NODE_DROP_EVERY", 0)
 	trials := relayInt(t, "NODE_TRIALS", 1)
 	fault := os.Getenv("NODE_FAULT")
-	if fault != "none" && fault != "pause" && fault != "restart" {
+	if fault != "none" && fault != "pause" && fault != "restart" && fault != "keepalive" {
 		t.Fatal("invalid NODE_FAULT")
 	}
 	for i := 1; i <= trials; i++ {
@@ -152,16 +158,31 @@ func (r *relayNode) trial(t *testing.T, n int, fault string) {
 	relayWait(t, "fault"+id)
 	before := r.live()
 	var pause time.Duration
+	var stopKeepalive func() int
 	switch fault {
-	case "restart":
+	case "restart", "keepalive":
+		// Pin the old authenticated allocation before restarting. A replacement
+		// allocation must not redirect these indications to its own socket.
+		client := r.client.Load()
 		r.close(t)
-		r.start(t)
+		socket := r.start(t)
+		if fault == "keepalive" {
+			if before != 1 || client == nil || !client.IP.IsPrivate() {
+				t.Fatal("expected one prior private TURN client")
+			}
+			stopKeepalive = socket.keepalive(client)
+			defer stopKeepalive()
+		}
 	case "pause":
 		pause = 1500 * time.Millisecond
 		r.link.pause(pause)
 	}
 	relayWrite(t, "down"+id, nil)
 	relayWait(t, "preclose"+id)
+	var attempts int
+	if stopKeepalive != nil {
+		attempts = stopKeepalive()
+	}
 	after := r.live()
 	// Pion sends a single zero-lifetime refresh on close. Let it through
 	// unshaped after recording the last live count on the impaired path.
@@ -175,13 +196,17 @@ func (r *relayNode) trial(t *testing.T, n int, fault string) {
 	r.link.mu.Lock()
 	up, down, linkErr := r.link.up, r.link.down, r.link.err
 	r.link.mu.Unlock()
-	data, err := json.Marshal(map[string]any{
+	report := map[string]any{
 		"trial": n, "delay_ms": r.link.delay.Milliseconds(), "drop_every": r.link.dropEvery, "pause_ms": pause.Milliseconds(),
 		"up_packets": up.packets, "up_drops": up.drops, "up_pause_drops": up.pauseDrops,
 		"down_packets": down.packets, "down_drops": down.drops, "down_pause_drops": down.pauseDrops,
 		"allocations_before": before, "allocations_after": after, "allocations_closed": remaining,
 		"allocations_created": r.created.Load(), "allocations_deleted": r.deleted.Load(),
-	})
+	}
+	if stopKeepalive != nil {
+		report["keepalive_attempts"] = attempts
+	}
+	data, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
 	}

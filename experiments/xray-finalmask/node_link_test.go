@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/pion/stun/v4"
 	"github.com/romanrublev/turnrelay/relay"
 )
 
@@ -180,6 +181,43 @@ func (s *relaySocket) Close() error {
 	return err
 }
 
+// Emulate control traffic on a live UDP socket after the paired path is lost.
+// The return value stops and joins the sender, including on early test failure.
+func (s *relaySocket) keepalive(client *net.UDPAddr) func() int {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	done := make(chan struct{})
+	attempts := 0
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.stop:
+				return
+			case <-ticker.C:
+				msg, err := stun.Build(stun.TransactionID, stun.NewType(stun.MethodBinding, stun.ClassIndication))
+				if err != nil {
+					s.recordError(err)
+					return
+				}
+				attempts++
+				if _, err := s.WriteTo(msg.Raw, client); err != nil {
+					s.recordError(err)
+					return
+				}
+			}
+		}
+	}()
+	return func() int {
+		cancel()
+		<-done
+		return attempts
+	}
+}
+
 func TestRelayLinkBurst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const delay = 30 * time.Millisecond
@@ -269,4 +307,42 @@ func TestRelayLinkRestart(t *testing.T) {
 		}
 		waitEmpty()
 	}
+}
+
+func TestRelayLinkKeepalive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const delay = 30 * time.Millisecond
+		link := &relayLink{active: true, delay: delay, dropEvery: 2}
+		s := relaySocket{link: link, out: make(chan relayPacket, 4)}
+		client := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345}
+		start := time.Now()
+		stop := s.keepalive(client)
+		time.Sleep(1600 * time.Millisecond)
+		if sent := stop(); sent != 3 || link.down.drops != 1 || len(s.out) != 2 {
+			t.Fatalf("attempts=%d drops=%d queued=%d", sent, link.down.drops, len(s.out))
+		}
+		for _, elapsed := range []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond} {
+			p := <-s.out
+			msg := &stun.Message{Raw: p.data}
+			if err := msg.Decode(); err != nil || msg.Type != stun.NewType(stun.MethodBinding, stun.ClassIndication) || p.addr != client || p.due.Sub(start) != elapsed+delay {
+				t.Fatalf("bad indication: %v %v %v %v", msg.Type, p.addr, p.due.Sub(start), err)
+			}
+		}
+		time.Sleep(time.Second)
+		if stop() != 3 || len(s.out) != 0 {
+			t.Fatal("send after stop")
+		}
+	})
+}
+
+func TestRelayLinkKeepaliveExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := relaySocket{link: new(relayLink), out: make(chan relayPacket, 64)}
+		stop := s.keepalive(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345})
+		time.Sleep(22 * time.Second)
+		// Expiration and the last tick both occur at 20s.
+		if sent := stop(); sent < 39 || sent > 40 {
+			t.Fatalf("unexpected attempt count: %d", sent)
+		}
+	})
 }
