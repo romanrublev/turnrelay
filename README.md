@@ -45,6 +45,8 @@ and requires a C compiler for race detection.
 make xray-finalmask
 ```
 
+[Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
+
 [Compare the paths](experiments/xray-finalmask/RESULTS.md) with direct
 mKCP and the standard TURN proposal. FinalMask and automatic recovery
 are experimental and separate from the released Xray adapter.

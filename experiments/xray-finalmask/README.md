@@ -10,6 +10,10 @@ The lab pins Xray-core `900fb489636b` and uses its Go APIs. It has no
 stock Xray JSON registration. The [released outbound](../../xray/README.md)
 uses a different Xray revision and has its own lifecycle.
 
+The [two-node Docker experiment](NODES.md) compares end-to-end recovery
+with socket silence under delay, loss and short outages. Run
+`make xray-nodes` with the local image described there.
+
 ## Reproduce
 
 From the repository root with Go 1.27 and a C compiler, run
@@ -45,20 +49,18 @@ Import `github.com/romanrublev/turnrelay/experiments/xray-finalmask` as
 listener independently.
 
 ```go
-// Client side, before turnrelay.New(cfg). Optional, tuned for the lab.
-cfg.DialContext = finalmask.DialWithRecovery
-
-// After starting the client dialer and waiting for readiness.
+// Client side, after starting the dialer and waiting for readiness.
+// Both peers must support these probes. Leave cfg.DialContext unchanged.
 clientSettings := &internet.MemoryStreamConfig{
     ProtocolSettings: kcp.NewConfig(),
-    FinalMask:        finalmask.Client(dialer),
+    FinalMask:        finalmask.ClientWithRecovery(dialer),
 }
 
 // Server side. Feed accepted SRTP connections into server.Handle.
 // local is the listener's netip.AddrPort.
 server, mask, err := finalmask.NewServer(mux.ServerOptions{
     Password: password,
-    AllocationIdleTimeout: 2 * time.Second, // lab setting
+    AllocationIdleTimeout: 5 * time.Second, // two-node lab setting
 }, local)
 if err != nil {
     return err
@@ -87,7 +89,8 @@ a general UDP proxy, platform routing or Xray socket options.
   and sends only to that exit.
 - mKCP indexes a conversation by IP, port and conversation number.
   The server maps each live `mux.SessionAddr` to a synthetic address in
-  127/8. These addresses are metadata only. The table keeps at most
+  127/8. These addresses are metadata only. They appear in `RemoteAddr`.
+  Never treat them as proof that a client is local. The table keeps at most
   256 routes per listener. It checks `HasSession` on reads and replies
   and reclaims expired routes on admission. The mux grace period keeps
   routes alive during reconnects. A retired address never goes to another
@@ -100,18 +103,39 @@ a general UDP proxy, platform routing or Xray socket options.
 
 ## Recovery and failure boundaries
 
-The explicit path calls `Dialer.Handover` when the host learns that the
-network changed. The opt-in `DialWithRecovery` hook instead watches the
-connected UDP socket to TURN. Core sends a mux probe every second even
-when the application is idle. After three seconds without an incoming
-packet, the hook closes the socket. Core retries the worker with its
-usual backoff after an I/O failure. The lab sets mux allocation idle
-expiry to two seconds and keeps the mux server running across the restart.
+Choose one client policy. The default `Client` leaves handover to the
+host. Use `Dialer.Handover` if the host knows when the network changes.
 
-Three seconds is a loopback setting. Delayed or lost probes can trigger a
-needless reconnect. Other inbound TURN traffic can hide a failure beyond
-the relay. No test establishes behavior on WANs, after an exit restart or
-after mux session expiry. The tests force mKCP termination on teardown.
+**End-to-end detection.** `ClientWithRecovery` adds a 16-byte request every
+500 ms while at least one worker is active. Within the authenticated mux
+session a request has prefix 1, version 1 and a fresh 14-byte nonce.
+The matching server answers on the same session with prefix 2 and the
+same version and nonce. The reader consumes these frames below mKCP.
+Only a matching reply less than two seconds old counts. After four seconds
+of silence, the monitor asks Core to hand over the path. With no valid
+reply the retry interval is at least eight seconds. An inactive pool is
+left to Core. An unrelated worker restart cannot refresh the observation
+window of a multi-worker pool. Probes check the session as a whole,
+not each allocation separately.
+
+Both ends need continuous packet reads. Use a matching upgraded server.
+An old server silently drops the probes. Delayed responses or a stalled
+reader can cause unnecessary handovers. Canceling the dial context ends
+the packet view. The host still closes the dialer. A new server accepts
+ordinary `Client` traffic without requiring any probes.
+
+**Socket-silence control.** The previous experiment pairs `Client` with
+`cfg.DialContext = finalmask.DialWithRecovery`. It closes a UDP socket
+after three seconds without an incoming packet. TURN control traffic can
+keep the socket active even when the exit cannot reply. Do not combine
+this hook with `ClientWithRecovery`. The two-node lab recorded outstanding
+allocations in some socket-timeout trials. See [measurements](NODES.md).
+
+Loopback tests use two-second allocation idle expiry at the exit.
+The two-node lab uses five seconds. Neither establishes behavior after
+an exit restart or mux session expiry. Tests force mKCP termination.
+`TestMKCPPathRecovery` checks end-to-end recovery on the original stream.
+`TestPathIdle` verifies that healthy idle readers do not trigger handover.
 
 - `TestMKCPHandover` and `TestMKCPAutoRecovery` verify 32 KiB each way
   before and after a TURN restart on the same address. They require a
