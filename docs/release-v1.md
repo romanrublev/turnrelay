@@ -1,9 +1,13 @@
 # TurnRelay Core v1.0.0 release checklist
 
-[Release draft](release-notes-v1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
+[Release notes](release-notes-v1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-**Unreleased.** This is a migration and verification record for a candidate
-library. No tags or official engine support are implied.
+The v1.0.0 release covers the Go library. The adapters use separate tags
+and require registration by the host. The release does not imply
+upstream acceptance.
+
+At release, the 24-hour run was still in progress. Independent integrator
+validation and external deployments of these versions remain unverified.
 
 ## Changes for hosts
 
@@ -15,8 +19,7 @@ Set a context lifetime and verify a peer reply before reporting readiness.
 
 The CLI, bundled login, tray and device packages remain in 0.x. Preserve
 the old host, configuration and certificate through the transition. Follow
-the [migration and rollback guide](migration.md). Verify the separate tap
-has stopped building from main before merging the library.
+the [migration and rollback guide](migration.md).
 
 - [Embedded Xray](xray.md) uses registration in Go. The fixed-peer adapter
   remains experimental and requires an explicit per-flow budget.
@@ -54,9 +57,10 @@ while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-so
 
 ## Prepare local manifests
 
-[versions.json](../release/versions.json) records the intended tags. Both
-adapters require the target core and carry a local replacement for development.
-The host checks use separate temporary projects, with no host replacements.
+[versions.json](../release/versions.json) records the module versions.
+Both adapters require core v1.0.0. Keep [development replacements](migration.md#build-locally)
+in the local host. The checks use separate temporary projects without host
+replacements.
 
 | Command | Versions supplied by the temporary proxy |
 | --- | --- |
@@ -88,12 +92,19 @@ four production imports, not the contents of a downstream application.
 
 The companion Homebrew tap keeps the CLI and tray on v0.7.0-beta. The two
 arm64 asset digests match their pins. Both binaries have a modified-worktree
-stamp. Do not claim reproducible builds from the tag alone. Verify the tap
-transition and the [rollback instructions](migration.md) before changing
-main. Publishing the tap and exercising a real daemon migration require
-separate authorization.
+stamp. Do not claim reproducible builds from the tag alone. Review the
+[rollback instructions](migration.md) before migrating a running client.
 
-## Decision before tagging
+## Verify versioned imports
+
+Verify the root import first. For each adapter, check the staged manifest,
+remove any development replacement, run `go mod tidy` against the real root,
+review the sums and repeat tests from a clean host before tagging. Verify
+the [versioned imports](migration.md#install-the-release) from fresh Go
+modules after each tag. The three tags are `v1.0.0`, `singbox/v1.0.0` and
+`xray/v0.1.0`.
+
+## Follow-up validation
 
 - Confirm the 24-hour test ended with a verified count and a successful
   exit. Review the full time series, including stalled intervals and growth
@@ -103,10 +114,4 @@ separate authorization.
   in p95 or throughput. Check independent integration, loss, burst capacity,
   pinning and rollback against the intended deployment.
 - Review license obligations, public API and resource limits with the
-  integrator. Obtain an explicit publication decision.
-- When approved, verify a real candidate root import first. Check each
-  adapter against its staged manifest, remove the development replacement,
-  run `go mod tidy` against the real root, review the sums and repeat
-  tests from clean hosts before publishing each module. Root, sing-box
-  and experimental Xray use distinct tag namespaces
-  `v1.0.0`, `singbox/v1.0.0` and `xray/v0.1.0`.
+  integrator.

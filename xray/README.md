@@ -12,10 +12,16 @@ encapsulation or general Internet egress.
 
 ## Register a handler
 
-Build with Go 1.27 from this checkout. Until the modules are published, a
-separate host needs local replacements for both
-`github.com/romanrublev/turnrelay` and `github.com/romanrublev/turnrelay/xray`.
-Use the Xray pseudo-version in [go.mod](go.mod).
+Install the core and the separately tagged experimental adapter
+(`xray/v0.1.0`) in your Go 1.27 host module.
+
+```sh
+go get github.com/romanrublev/turnrelay@v1.0.0
+go get github.com/romanrublev/turnrelay/xray@v0.1.0
+```
+
+Use the Xray pseudo-version in [go.mod](go.mod). For local development,
+see the [checkout instructions](../docs/migration.md#build-locally).
 
 The following function takes an embedded instance configured with the
 dispatcher and outbound manager. Call it before `v.Start()`. Supply an

@@ -1,16 +1,38 @@
-# TurnRelay Core v1.0.0 · Release draft
+# TurnRelay Core v1.0.0 · 21 December 2026
 
 [Русский](release-notes-v1.ru.md) · [Changelog](../CHANGELOG.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-**Unreleased.** TurnRelay Core lets a Go application send UDP datagrams
+TurnRelay Core lets a Go application send UDP datagrams
 through an authorized TURN server to one compatible TurnRelay peer. The
 application owns routing and limits concurrent flows. The CLI, desktop
-client, bundled login and packages remain on [v0.7.0-beta](https://github.com/romanrublev/turnrelay/tree/v0.7.0-beta).
+client, bundled login and Homebrew packages remain on [v0.7.0-beta](https://github.com/romanrublev/turnrelay/tree/v0.7.0-beta).
+
+## Install
+
+In your Go module, add the core library.
+
+```sh
+go get github.com/romanrublev/turnrelay@v1.0.0
+```
+
+For **sing-box**, add the optional adapter tagged `singbox/v1.0.0`.
+
+```sh
+go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+```
+
+For **embedded Xray**, add the experimental adapter tagged `xray/v0.1.0`.
+
+```sh
+go get github.com/romanrublev/turnrelay/xray@v0.1.0
+```
+
+Register the adapter in Go before starting the engine. Both adapters are
+external Go modules. Stock JSON alone cannot load them.
 
 ## Try embedded Xray first
 
-The experimental [Xray-core outbound](../xray/README.md) targets
-`xray/v0.1.0`. Register it in Go before starting Xray. Give each flow a
+For the [Xray-core outbound](../xray/README.md), give each flow a
 fresh packet socket and its own TURN allocation budget. Only the configured
 UDP peer is reachable. TCP and arbitrary destinations are unsupported.
 
@@ -24,18 +46,17 @@ make release-check
 
 The [Xray test](../xray/turnrelay_test.go) uses v26.11.9, a local TURN
 server and two flows. The host signals reconnection after a relay restart.
-The second command checks imports of all three target modules through a
-temporary local proxy. None of the target versions are published.
+The second command checks imports of all three modules through a
+temporary local proxy.
 
-The separate [sing-box adapter](../singbox/README.md) targets
-`singbox/v1.0.0` and was tested with 1.14.10. Its optional TCP/UDP exit
-requires a session password and a verified certificate pin. Both engines
-need Go registration. Stock JSON alone cannot load these adapters.
+We tested the [sing-box adapter](../singbox/README.md) with 1.14.10.
+Its optional TCP/UDP exit requires a session password and a verified
+certificate pin.
 Mihomo coverage is limited to a build check.
 
 ## Check one session against an echo peer
 
-Follow the [local module setup](migration.md) in your Go host. Import
+Import
 `github.com/romanrublev/turnrelay`, `fmt` and `net`. Give `ctx` a deadline covering
 setup and use. Set `cfg.Server` to the peer's IP and port, supply static
 TURN credentials or a `provider.Fetcher`, and match the peer's session
@@ -82,9 +103,9 @@ packets and test reconnect before resuming traffic. See the [migration guide](mi
 On 21 December 2026, [local measurements](benchmarks.md) on an Apple M4
 showed 13,981 allocated bytes per 1200-byte round trip at `dde16a4` versus
 21,613 at v0.7.0-beta. This measures allocations across one process on
-loopback. WAN throughput and peak memory remain unverified.
+loopback. WAN throughput and peak memory in a deployed host remain unverified.
 
-The December work also covers cancellation, shutdown and UDP reordering
+This release also covers cancellation, shutdown and UDP reordering
 in exit mode. See the [VPNRouter comparison](vpnrouter-review.md).
 PavelLizunov's [26 November adoption plan](https://github.com/PavelLizunov/VPNRouter/blob/acc8084165184d013bbde536d0fb2b051b031ce3/plans/phase-standard-turnrelay-adoption-2026-11-26.md)
 describes rollback in VPNRouter. Cross-testing with its binaries is pending.
@@ -93,5 +114,8 @@ On 14 November hl2mp proposed multiple server passwords and live reload in
 
 The [API contract](api-v1.md) covers all public core packages. Run
 `make api-check` to check declarations and exercise a separate Go host.
-[Release checks](release-v1.md) still include an independent integrator
-and a verified 24-hour run on the intended revision.
+
+At release, the 24-hour test was still running. Its result and the review
+by an independent integrator are [pending](release-v1.md). We have no
+verified external deployment of these versions. The release does not imply
+upstream acceptance by either engine project.

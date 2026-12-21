@@ -1,7 +1,14 @@
 # TurnRelay outbound for sing-box
 
-This external Go module targets sing-box 1.14.10. Register it with the
-host's outbound registry before parsing profiles.
+This external Go module targets sing-box 1.14.10. Install the separately
+tagged adapter (`singbox/v1.0.0`) in your Go 1.27 host module.
+
+```sh
+go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+```
+
+Register it in Go before parsing profiles. A stock binary cannot load the
+adapter from JSON alone. For local development, see the [checkout instructions](../docs/migration.md#build-locally).
 
 ```go
 registry := outbound.NewRegistry()

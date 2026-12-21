@@ -5,22 +5,35 @@
 Keep 0.x configurations and binaries until the paired endpoints pass an
 exchange test. The [last published client sources](https://github.com/romanrublev/turnrelay/tree/v0.7.0-beta)
 contain the CLI, desktop client, tray, provider integration, installation
-scripts and Homebrew packaging. v1 develops the transport as a library.
+scripts and Homebrew packaging. v1 distributes the transport as a Go library.
 
-## Before merging v1 into main
+## Keep the existing client
 
-The previous Homebrew formula expects `main/app` for `--HEAD`. The
-companion tap change retires that option, retains the versioned Apple
-Silicon archive and pins other source builds to
+Homebrew stays pinned to
 [`v0.7.0-beta`](https://github.com/romanrublev/turnrelay/tree/06f8b98f8648852f3638b12067bc6e95a06444ac).
-Confirm that the tap change has reached users **before** merging the
-library into main. A local tap commit alone cannot protect existing users.
+Use the versioned package. Older formulas that build `--HEAD` expect
+`main/app`, which is absent from the library tree.
+
+## Install the release
+
+From your host module, install the core and only the adapter you use.
+Remove any local TurnRelay replacements first, including workspace overrides.
+
+```sh
+go get github.com/romanrublev/turnrelay@v1.0.0
+# Optional sing-box adapter
+go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+# Optional experimental Xray adapter
+go get github.com/romanrublev/turnrelay/xray@v0.1.0
+```
+
+The adapters use separate Git tags, `singbox/v1.0.0` and `xray/v0.1.0`.
+Register the selected adapter in Go as described [below](#build-the-host).
 
 ## Build locally
 
-The root import path stays `github.com/romanrublev/turnrelay`. The two
-adapters are separate modules. From an existing host module, with `root` set
-to the absolute directory of this checkout, select the adapter you use.
+For development against a checkout, set `root` to its absolute path.
+Run these commands from your host module, selecting the adapter you use.
 
 ```sh
 module=github.com/romanrublev/turnrelay
@@ -30,10 +43,12 @@ go get "$module/$adapter@v0.0.0"
 ```
 
 The adapter version above is a local placeholder. Both adapters require
-the core at `v1.0.0`. Go ignores an imported adapter's own replacement,
-so the host needs both local paths until publication. Use `adapter=singbox`
+the core at `v1.0.0`. Set both replacements in the host so the adapter
+and core come from the same checkout. Use `adapter=singbox`
 for sing-box. For the core alone, set only the root replacement and run
 `go get "$module@v1.0.0"` in the host.
+
+## Build the host
 
 After adding the imports and [Xray registration](../xray/README.md)
 or [sing-box registration](../singbox/README.md) to your host, update

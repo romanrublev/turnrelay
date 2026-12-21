@@ -36,7 +36,8 @@ make soak SOAK=24h
 
 The soak test checks sequence numbers and bytes and logs heap size and
 goroutine counts. A short run is a smoke test. Review the full 24-hour series
-and reproduce sustained changes above 5% before release. Still needed are
+and reproduce sustained changes above 5%. The run was still in progress
+at release. Still needed are
 independent relay baselines, loss and jitter runs and measurements of CPU,
 RSS and recovery time on representative hosts.
 
@@ -65,7 +66,7 @@ verified reply. A previous allocation can still consume replies until the
 server expires it. The default authenticated idle timeout is 90 seconds.
 The first good reply does not establish sustained recovery. These are
 controlled local trials with two server implementations. Independent hosts,
-bidirectional impairment and longer measurements remain release checks.
+bidirectional impairment and longer measurements remain open.
 
 ## Short host memory check
 
