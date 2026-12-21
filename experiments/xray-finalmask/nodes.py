@@ -141,12 +141,14 @@ def run(args, folder):
             (shared / "stop").touch(exist_ok=True)
         except OSError as exc:
             errors.append(str(exc))
+        logs = {}
         for role, container in reversed(list(containers.items())):
             if failed or args.verbose:
-                print(f"--- {role} ---", file=sys.stderr)
-                print(cleanup("logs", "--tail", "100", container), file=sys.stderr)
+                logs[role] = cleanup("logs", "--tail", "100", container)
             cleanup("rm", "-f", container)
         cleanup("network", "rm", network)
+        for role, output in logs.items():
+            print(f"--- {role} ---", output, sep="\n", file=sys.stderr)
         if errors:
             print("cleanup diagnostics:", *errors, sep="\n", file=sys.stderr)
             if not failed:

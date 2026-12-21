@@ -13,10 +13,12 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
+	"github.com/pion/stun/v4"
 	"github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs"
@@ -235,7 +237,26 @@ func (l *nodeLab) startExit(t *testing.T, trials int) {
 	t.Logf("SRTP exit ready on %s", l.exit)
 }
 
+// Measure actual indications at the client. A send attempt alone cannot
+// establish receipt on a link with deliberate packet loss.
+type countedTURN struct {
+	net.Conn
+	received *atomic.Int64
+}
+
+func (c countedTURN) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if stun.IsMessage(b[:n]) {
+		var m stun.Message
+		if stun.Decode(b[:n], &m) == nil && m.Type == stun.NewType(stun.MethodBinding, stun.ClassIndication) {
+			c.received.Add(1)
+		}
+	}
+	return n, err
+}
+
 type nodeResult struct {
+	Indications  int64     `json:"keepalive_received,omitempty"`
 	Trial        int       `json:"trial"`
 	Mode         string    `json:"mode"`
 	Fault        string    `json:"fault"`
@@ -296,6 +317,31 @@ func (l nodeLab) measure(t *testing.T, r *nodeResult) (err error) {
 	}
 	if r.Mode == "legacy" {
 		cfg.DialContext = DialWithRecovery
+	}
+	if r.Fault == "keepalive" {
+		var received atomic.Int64
+		dial := cfg.DialContext
+		if dial == nil {
+			dial = new(net.Dialer).DialContext
+		}
+		cfg.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			// Match the buffers Core uses before wrapping a UDP socket.
+			if udp, ok := conn.(*net.UDPConn); ok {
+				_ = udp.SetReadBuffer(640 * 1024)
+				_ = udp.SetWriteBuffer(640 * 1024)
+			}
+			return countedTURN{conn, &received}, nil
+		}
+		defer func() {
+			r.Indications = received.Load()
+			if r.Indications == 0 {
+				err = errors.Join(err, errors.New("no STUN indications received"))
+			}
+		}()
 	}
 	d, err := turnrelay.New(cfg)
 	if err != nil {
