@@ -18,7 +18,15 @@ import (
 // Client uses the configured peer of a started Dialer. Each independent
 // mKCP client needs its own Dialer, which the caller must close.
 func Client(d *turnrelay.Dialer) internet.FinalMask {
-	return internet.NewFinalMask(nil, []internet.UDPMask{clientMask{d}}, nil)
+	return internet.NewFinalMask(nil, []internet.UDPMask{clientMask{dialer: d}}, nil)
+}
+
+// ClientWithRecovery adds end-to-end liveness probes to Client. Use with
+// a matching NewServer and continuously reading mKCP endpoints only. Do not
+// combine with DialWithRecovery. Canceling the dial context closes the view.
+// The caller still owns the Dialer.
+func ClientWithRecovery(d *turnrelay.Dialer) internet.FinalMask {
+	return internet.NewFinalMask(nil, []internet.UDPMask{clientMask{dialer: d, recovery: true}}, nil)
 }
 
 // NewServer creates a mux server and its UDP mask for one mKCP listener.
@@ -55,7 +63,10 @@ func validEndpoint(ap netip.AddrPort) bool {
 	return ap.Port() != 0 && (ip.IsLoopback() || ip.IsGlobalUnicast() || ip.IsLinkLocalUnicast())
 }
 
-type clientMask struct{ dialer *turnrelay.Dialer }
+type clientMask struct {
+	dialer   *turnrelay.Dialer
+	recovery bool
+}
 type serverMask struct {
 	server *mux.Server
 	local  netip.AddrPort
@@ -88,7 +99,11 @@ func (m clientMask) WrapPacketConnClient(ctx context.Context, base net.PacketCon
 	if err != nil {
 		return nil, err
 	}
-	return framed{clientPackets{pc, peer}}, nil
+	if m.recovery {
+		path := watchPath(ctx, pc, peer, m.dialer)
+		return framed{PacketConn: clientPackets{path, peer}, control: path.acceptReply}, nil
+	}
+	return framed{PacketConn: clientPackets{pc, peer}}, nil
 }
 
 func (m serverMask) WrapPacketConnServer(ctx context.Context, base net.PacketConn) (net.PacketConn, error) {
@@ -105,7 +120,8 @@ func (m serverMask) WrapPacketConnServer(ctx context.Context, base net.PacketCon
 	if !ok {
 		return nil, errors.New("mux packet connection lacks HasSession")
 	}
-	return framed{newServerPackets(pc, net.UDPAddrFromAddrPort(m.local))}, nil
+	server := newServerPackets(pc, net.UDPAddrFromAddrPort(m.local))
+	return framed{PacketConn: server, control: server.answerProbe}, nil
 }
 
 type clientPackets struct {
@@ -222,7 +238,10 @@ func (s *serverPackets) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 // One data byte keeps arbitrary payloads out of the mux control namespace.
-type framed struct{ net.PacketConn }
+type framed struct {
+	net.PacketConn
+	control func([]byte, net.Addr)
+}
 
 // MaxPacket is the largest payload in bytes, including any mKCP headers.
 const MaxPacket = turnrelay.MaxPayload - 1
@@ -248,6 +267,9 @@ func (c framed) ReadFrom(p []byte) (int, net.Addr, error) {
 		}
 		if n > 1 && n <= turnrelay.MaxPayload && frame[0] == 0 {
 			return copy(p, frame[1:n]), addr, nil
+		}
+		if c.control != nil {
+			c.control(frame[:n], addr)
 		}
 	}
 }
