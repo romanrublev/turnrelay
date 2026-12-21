@@ -129,22 +129,28 @@ Use Python 3, Go 1.27 and a local Docker Engine on a Unix socket.
 Cache `debian:bookworm-slim` and the Go dependencies first. The runner
 uses that image's local ID and never pulls it. Run from the repository root.
 `make xray-nodes` runs one path-mode restart at 30 ms per direction with
-every 50th packet dropped. For the full set, preserve the exit code and
-both output streams of each command, including failures.
+every 50th packet dropped. The full run saves each group's output in
+`.jsonl`, diagnostics in `.log` and exit code in `.status`. A nonzero
+exit code prints a warning and the remaining groups still run.
 
 ```sh
-lab=experiments/xray-finalmask
-run_trial_group() {
-    name="$1-$2-$3-$4-$5"
-    python3 "$lab/nodes.py" --mode "$1" --fault "$2" --delay-ms "$3" \
-        --drop-every "$4" --trials "$5" --verbose > "$name.jsonl" 2> "$name.log" ||
-        echo "Inspect $name.log for failed checks" >&2
-}
-for mode in path legacy; do
-    run_trial_group "$mode" restart 30 50 10
-    run_trial_group "$mode" restart 80 20 10
-    run_trial_group "$mode" keepalive 30 50 5
-    run_trial_group "$mode" pause 30 50 5
+run_trial_group() (
+    xray_group="$1-$2-$3-$4-$5"
+    xray_status=0
+    python3 experiments/xray-finalmask/nodes.py --mode "$1" --fault "$2" \
+        --delay-ms "$3" --drop-every "$4" --trials "$5" --verbose \
+        > "$xray_group.jsonl" 2> "$xray_group.log" || xray_status=$?
+    printf '%s\n' "$xray_status" > "$xray_group.status"
+    if [ "$xray_status" -ne 0 ]; then
+        printf 'Runner exited with %s. Inspect %s.log for failed checks.\n' \
+            "$xray_status" "$xray_group" >&2
+    fi
+)
+for xray_mode in path legacy; do
+    run_trial_group "$xray_mode" restart 30 50 10
+    run_trial_group "$xray_mode" restart 80 20 10
+    run_trial_group "$xray_mode" keepalive 30 50 5
+    run_trial_group "$xray_mode" pause 30 50 5
 done
 ```
 
