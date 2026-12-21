@@ -18,13 +18,24 @@ write only confirms queueing. Check an application reply after switching paths.
 
 `make xray-finalmask` runs the [loopback mKCP experiment](../experiments/xray-finalmask/README.md)
 with client and server on the pinned Xray `main` snapshot `900fb489636b`.
-Independent clients share one mKCP listener. Tests check the original
-streams across a handover affecting one client and an automatic recovery
-after a shared TURN restart. The latter opts into a three-second timeout
-on inbound traffic from the TURN socket. It leaves Core defaults unchanged.
-The experiment controls both endpoints and requires a C compiler for the
-race detector. Its scope excludes arbitrary UDP destinations and stock JSON
-configuration.
+Independent clients share one mKCP listener. The tests cover explicit
+handover, the legacy three-second TURN socket timeout and a separate
+opt-in `ClientWithRecovery` that checks for fresh replies from the exit.
+The latter requires a matching server and continuous reads on both ends.
+Use only one recovery policy at a time. Core defaults stay unchanged.
+
+The [two-container lab](../experiments/xray-finalmask/NODES.md) runs
+the client in one container and Pion TURN and the exit as separate
+processes in the other. It varies delay and loss on the client-facing
+path. Its 18-second echo deadline and five-second allocation idle timeout
+differ from the [loopback comparison](../experiments/xray-finalmask/RESULTS.md).
+Neither setup tests a WAN or an exit restart.
+
+The Go host supplies the mask directly. The listener exposes a synthetic
+127/8 address through mKCP's `RemoteAddr`. Treat it only as a session
+identifier. Do not use it to grant localhost privileges or attribute
+traffic to an IP. The experiment excludes arbitrary UDP destinations and
+stock JSON configuration.
 
 The experiment and the outbound have separate Go modules and Xray versions.
 Use `make xray-main` for the outbound compatibility check on the same
@@ -62,7 +73,9 @@ sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
 
 ## Maintainer handoff
 
-The [discussion draft](xray-discussion.md) asks for design guidance. On
+The [local discussion draft](xray-discussion.md) asks whether an
+external UDP mask may supply a stable logical peer address to mKCP.
+We propose keeping the implementation and tests in TurnRelay. On
 2026-12-21 [#7532](https://github.com/XTLS/Xray-core/pull/7532) was open at
 `08c59e75ed22`. Its [author's update](https://github.com/XTLS/Xray-core/pull/7532#issuecomment-7795352915)
 describes the move to the owner context and server-specific credentials.
