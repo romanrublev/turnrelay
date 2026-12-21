@@ -36,8 +36,8 @@ make soak SOAK=24h
 
 The soak test checks sequence numbers and bytes and logs heap size and
 goroutine counts. A short run is a smoke test. Review the full 24-hour series
-and reproduce sustained changes above 5%. The run was still in progress
-at release. Still needed are
+and reproduce sustained changes above 5%. The ongoing v1.0.0 run excludes
+the v1.0.1 handover fix. Still needed are
 independent relay baselines, loss and jitter runs and measurements of CPU,
 RSS and recovery time on representative hosts.
 
@@ -100,7 +100,7 @@ or network access, use an empty temporary module.
   cd "$tmp"
   go mod init example.org/host
   mod=github.com/romanrublev/turnrelay
-  go mod edit -require="$mod@v1.0.0" -replace="$mod=$root"
+  go mod edit -require="$mod@v1.0.1" -replace="$mod=$root"
   go mod tidy
   go test -mod=readonly -c -o host.test .
   for n in 1 50; do

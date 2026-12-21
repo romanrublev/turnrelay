@@ -11,7 +11,7 @@ Embed a fixed-peer UDP session in a Go application. The host chooses the
 peer and owns routing. TurnRelay manages TURN allocations, readiness, queueing,
 network changes and shutdown. An independent session has one receiving queue.
 
-**v1.0.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
+**v1.0.1** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
 Use an authorized TURN server **and** a compatible remote node. The relay
 forwards packets. The remote node understands TurnRelay's session framing.
@@ -33,19 +33,19 @@ flowchart LR
 In your Go module, add the core library.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.0.0
+go get github.com/romanrublev/turnrelay@v1.0.1
 ```
 
-For **sing-box**, add the optional adapter tagged `singbox/v1.0.0`.
+For **sing-box**, add the optional adapter tagged `singbox/v1.0.1`.
 
 ```sh
-go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+go get github.com/romanrublev/turnrelay/singbox@v1.0.1
 ```
 
-For **embedded Xray**, add the experimental adapter tagged `xray/v0.1.0`.
+For **embedded Xray**, add the experimental adapter tagged `xray/v0.1.1`.
 
 ```sh
-go get github.com/romanrublev/turnrelay/xray@v0.1.0
+go get github.com/romanrublev/turnrelay/xray@v0.1.1
 ```
 
 Register the adapter in Go before starting the engine. Both adapters are
@@ -60,8 +60,9 @@ external Go modules. Stock JSON alone cannot load them.
 | [sing-box 1.14.10](singbox/README.md) | Outbound registry, lifecycle, fixed-peer UDP and optional exit TCP/UDP | Register the external Go module |
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
-At release, the 24-hour test was still running. Independent integration
-review and external deployments of these versions remain unverified.
+The ongoing 24-hour test covers v1.0.0 only. The v1.0.1 handover fix
+needs a separate run. Independent integration review and external
+deployments of these versions remain unverified.
 
 See the [Xray design note](docs/xray.md) and [draft for maintainers](docs/xray-discussion.md).
 

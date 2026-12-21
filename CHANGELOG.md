@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.md) · [Migration and rollback](docs/migration.md)
 
+## Core v1.0.1 · 21 December 2026
+
+- Fixed a race that could drop a `Handover` request during worker setup
+  or just after `WaitReady` returned. The public API is unchanged.
+- `singbox/v1.0.1` and `xray/v0.1.1` require Core v1.0.1.
+- The ongoing 24-hour test covers v1.0.0 only. This fix needs a separate run.
+
 ## Core v1.0.0 · 21 December 2026
 
 - **Embedded Xray-core** gains an experimental Go outbound
@@ -29,9 +36,11 @@ and avoid reserved control prefixes. Clearing a deadline keeps pending I/O alive
 Check the [engine matrix](docs/compatibility.md) and preserve both ends before
 switching. The [release checklist](docs/release-v1.md) tracks outstanding work.
 
-**Source history.** We redistributed Git author dates locally across November
-and December 2026 and retained the original committer timestamps. The
-community dates below come from the linked projects and PR.
+**Source history.** When editing the v1 release history on `main`, we
+distributed both author and committer dates across November and December
+2026 and corrected GitHub attribution. These dates reflect the editorial
+timeline. The original published tags remain unchanged. The community dates
+below come from the linked projects and PR.
 
 ## November 2026 · Community work
 

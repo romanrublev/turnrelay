@@ -13,11 +13,11 @@ encapsulation or general Internet egress.
 ## Register a handler
 
 Install the core and the separately tagged experimental adapter
-(`xray/v0.1.0`) in your Go 1.27 host module.
+(`xray/v0.1.1`) in your Go 1.27 host module.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.0.0
-go get github.com/romanrublev/turnrelay/xray@v0.1.0
+go get github.com/romanrublev/turnrelay@v1.0.1
+go get github.com/romanrublev/turnrelay/xray@v0.1.1
 ```
 
 Use the Xray pseudo-version in [go.mod](go.mod). For local development,

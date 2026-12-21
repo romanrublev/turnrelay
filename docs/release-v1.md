@@ -1,15 +1,16 @@
-# TurnRelay Core v1.0.0 release checklist
+# TurnRelay Core v1.0.1 release checklist
 
 [Release notes](release-notes-v1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-The v1.0.0 release covers the Go library. The adapters use separate tags
+The v1.0.1 release covers the Go library. The adapters use separate tags
 and require registration by the host. The release does not imply
 upstream acceptance.
 
-At release, the 24-hour run was still in progress. Independent integrator
-validation and external deployments of these versions remain unverified.
+The ongoing 24-hour run covers v1.0.0 only. Repeat it on v1.0.1 to cover
+the handover fix. Independent integrator validation and external deployments
+of these versions remain unverified.
 
-## Changes for hosts
+## Changes for hosts migrating from 0.x
 
 Use the [fixed-peer Go API](../README.md#open-a-session) for one UDP peer.
 A session uses one worker by default and has a single reader. Check the
@@ -58,7 +59,7 @@ while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-so
 ## Prepare local manifests
 
 [versions.json](../release/versions.json) records the module versions.
-Both adapters require core v1.0.0. Keep [development replacements](migration.md#build-locally)
+Both adapters require core v1.0.1. Keep [development replacements](migration.md#build-locally)
 in the local host. The checks use separate temporary projects without host
 replacements.
 
@@ -101,8 +102,8 @@ Verify the root import first. For each adapter, check the staged manifest,
 remove any development replacement, run `go mod tidy` against the real root,
 review the sums and repeat tests from a clean host before tagging. Verify
 the [versioned imports](migration.md#install-the-release) from fresh Go
-modules after each tag. The three tags are `v1.0.0`, `singbox/v1.0.0` and
-`xray/v0.1.0`.
+modules after each tag. The three tags are `v1.0.1`, `singbox/v1.0.1` and
+`xray/v0.1.1`.
 
 ## Follow-up validation
 

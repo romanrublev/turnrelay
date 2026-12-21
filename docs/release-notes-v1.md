@@ -1,4 +1,4 @@
-# TurnRelay Core v1.0.0 · 21 December 2026
+# TurnRelay Core v1.0.1 · 21 December 2026
 
 [Русский](release-notes-v1.ru.md) · [Changelog](../CHANGELOG.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
@@ -7,24 +7,28 @@ through an authorized TURN server to one compatible TurnRelay peer. The
 application owns routing and limits concurrent flows. The CLI, desktop
 client, bundled login and Homebrew packages remain on [v0.7.0-beta](https://github.com/romanrublev/turnrelay/tree/v0.7.0-beta).
 
+In v1.0.0, a worker could miss a `Handover` request during setup or just
+after `WaitReady` returned. In v1.0.1 the worker keeps the request and
+reconnects on the new path. The public API is unchanged.
+
 ## Install
 
 In your Go module, add the core library.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.0.0
+go get github.com/romanrublev/turnrelay@v1.0.1
 ```
 
-For **sing-box**, add the optional adapter tagged `singbox/v1.0.0`.
+For **sing-box**, add the optional adapter tagged `singbox/v1.0.1`.
 
 ```sh
-go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+go get github.com/romanrublev/turnrelay/singbox@v1.0.1
 ```
 
-For **embedded Xray**, add the experimental adapter tagged `xray/v0.1.0`.
+For **embedded Xray**, add the experimental adapter tagged `xray/v0.1.1`.
 
 ```sh
-go get github.com/romanrublev/turnrelay/xray@v0.1.0
+go get github.com/romanrublev/turnrelay/xray@v0.1.1
 ```
 
 Register the adapter in Go before starting the engine. Both adapters are
@@ -86,7 +90,7 @@ return nil
 A successful write only queues the packet. Like the [echo test](../api_test.go),
 this example verifies a reply. Closing this socket stops its session.
 
-## Upgrade and rollback
+## Upgrading from 0.x and rolling back
 
 The default drops from 30 workers to one. Use `netip.AddrPort` and one active
 socket per Dialer. Send 1–1400 bytes to the configured peer, respecting the
@@ -105,7 +109,7 @@ showed 13,981 allocated bytes per 1200-byte round trip at `6d4d64a` versus
 21,613 at v0.7.0-beta. This measures allocations across one process on
 loopback. WAN throughput and peak memory in a deployed host remain unverified.
 
-This release also covers cancellation, shutdown and UDP reordering
+Core v1.0.0 introduced fixes for cancellation, shutdown and UDP reordering
 in exit mode. See the [VPNRouter comparison](vpnrouter-review.md).
 PavelLizunov's [26 November adoption plan](https://github.com/PavelLizunov/VPNRouter/blob/acc8084165184d013bbde536d0fb2b051b031ce3/plans/phase-standard-turnrelay-adoption-2026-11-26.md)
 describes rollback in VPNRouter. Cross-testing with its binaries is pending.
@@ -115,7 +119,7 @@ On 14 November hl2mp proposed multiple server passwords and live reload in
 The [API contract](api-v1.md) covers all public core packages. Run
 `make api-check` to check declarations and exercise a separate Go host.
 
-At release, the 24-hour test was still running. Its result and the review
-by an independent integrator are [pending](release-v1.md). We have no
-verified external deployment of these versions. The release does not imply
-upstream acceptance by either engine project.
+The 24-hour test of v1.0.0 was still running at release. A separate run
+for v1.0.1 and the independent integration review are [pending](release-v1.md).
+We have no verified external deployment of these versions. The release does
+not imply upstream acceptance by either engine project.

@@ -20,14 +20,14 @@ From your host module, install the core and only the adapter you use.
 Remove any local TurnRelay replacements first, including workspace overrides.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.0.0
+go get github.com/romanrublev/turnrelay@v1.0.1
 # Optional sing-box adapter
-go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+go get github.com/romanrublev/turnrelay/singbox@v1.0.1
 # Optional experimental Xray adapter
-go get github.com/romanrublev/turnrelay/xray@v0.1.0
+go get github.com/romanrublev/turnrelay/xray@v0.1.1
 ```
 
-The adapters use separate Git tags, `singbox/v1.0.0` and `xray/v0.1.0`.
+The adapters use separate Git tags, `singbox/v1.0.1` and `xray/v0.1.1`.
 Register the selected adapter in Go as described [below](#build-the-host).
 
 ## Build locally
@@ -43,10 +43,10 @@ go get "$module/$adapter@v0.0.0"
 ```
 
 The adapter version above is a local placeholder. Both adapters require
-the core at `v1.0.0`. Set both replacements in the host so the adapter
+the core at `v1.0.1`. Set both replacements in the host so the adapter
 and core come from the same checkout. Use `adapter=singbox`
 for sing-box. For the core alone, set only the root replacement and run
-`go get "$module@v1.0.0"` in the host.
+`go get "$module@v1.0.1"` in the host.
 
 ## Build the host
 
