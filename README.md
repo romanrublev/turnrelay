@@ -96,6 +96,10 @@ A separate 24-hour run for Core v1.0.1, including the handover fix, has
 started. Results are pending. Independent integration review and external
 deployments of these versions remain unverified.
 
+The separate [FinalMask + mKCP experiment](experiments/xray-finalmask/README.md)
+preserved one stream across a [WAN relay restart](experiments/xray-finalmask/WAN.md)
+on a VPN route. The result covers one trial with a cooperating exit.
+
 See the [Xray design note](docs/xray.md) and [draft for maintainers](docs/xray-discussion.md).
 
 ## Test from the repository root

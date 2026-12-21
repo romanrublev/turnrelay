@@ -101,6 +101,10 @@ flowchart LR
 остаётся в планах. Использование этих версий в сторонних проектах
 не подтверждено.
 
+В отдельном [эксперименте FinalMask + mKCP](experiments/xray-finalmask/README.md)
+поток сохранился после [перезапуска TURN через WAN](experiments/xray-finalmask/WAN.md).
+Это один прогон через VPN с совместимым выходным узлом.
+
 [Как устроена интеграция с Xray](docs/xray.md) · [Проект обсуждения с XTLS](docs/xray-discussion.md)
 
 ## Проверки из корня репозитория

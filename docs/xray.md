@@ -29,10 +29,13 @@ the client in one container and Pion TURN and the exit as separate
 processes in the other. It varies delay and loss on the client-facing
 path. Its 18-second echo deadline and five-second allocation idle timeout
 differ from the [loopback comparison](../experiments/xray-finalmask/RESULTS.md).
-Neither setup tests a WAN or an exit restart.
+A [separate single WAN trial](../experiments/xray-finalmask/WAN.md) recovered
+the original stream in 4.94 seconds over a VPN route. The client-to-TURN
+leg crossed the network. The exit stayed up on the TURN host. These
+experiments do not establish recovery from an exit restart.
 
 The Go host supplies the mask directly. The listener exposes a synthetic
-127/8 address through mKCP's `RemoteAddr`. Treat it only as a session
+`2001:db8::/32` address with port 1 through mKCP's `RemoteAddr`. Treat it only as a session
 identifier. Do not use it to grant localhost privileges or attribute
 traffic to an IP. The experiment excludes arbitrary UDP destinations and
 stock JSON configuration.
