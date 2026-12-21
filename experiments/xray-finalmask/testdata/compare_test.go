@@ -106,7 +106,10 @@ func TestTrial(t *testing.T) {
 	// Same deterministic payloads on every path. Keep each probe distinct
 	// so stale bytes cannot satisfy the post-restart verification.
 	var data [256 << 10]byte
-	rand.NewChaCha8([32]byte{}).Read(data[:])
+	var recovery [64]byte
+	rng := rand.NewChaCha8([32]byte{})
+	rng.Read(data[:])
+	rng.Read(recovery[:])
 	rtt := func(p []byte) time.Duration {
 		start := time.Now()
 		if err := roundTrip(client, server, p); err != nil {
@@ -148,7 +151,7 @@ func TestTrial(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err = roundTrip(client, server, data[20*64:][:64])
+	err = roundTrip(client, server, recovery[:])
 	elapsed := time.Since(start)
 	if errors.Is(err, kcp.ErrIOTimeout) && elapsed >= window {
 		row.Recovery = "timeout"
