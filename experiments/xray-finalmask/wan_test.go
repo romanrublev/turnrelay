@@ -277,8 +277,16 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 	out, in := json.NewEncoder(w), bufio.NewScanner(r)
 	defer func() {
 		w.Close()
-		// Drain test output through the final server cleanup checks.
-		_, _ = io.Copy(io.Discard, r)
+		// Include failures from test cleanup after the last barrier.
+		for in.Scan() {
+			if testing.Verbose() && !strings.HasPrefix(in.Text(), wanPrefix) {
+				t.Logf("trial server: %.512s", in.Text())
+			}
+		}
+		if err := in.Err(); err != nil {
+			t.Error("trial output:", err)
+			_ = r.Close()
+		}
 		if err := cmd.Wait(); err != nil {
 			t.Error("trial server:", err)
 		}
