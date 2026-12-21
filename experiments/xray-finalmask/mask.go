@@ -146,6 +146,10 @@ type sessionPackets interface {
 // MaxPeers bounds the number of sessions tracked by one listener.
 const MaxPeers = 256
 
+// Give each session a distinct documentation IP (RFC 3849) so RemoteAddr
+// never suggests that the client connected from loopback.
+var peerPrefix = netip.MustParsePrefix("2001:db8::/32")
+
 // kcp.Listener needs UDP addresses even though the mux uses SessionAddr.
 // Only metadata crosses this bridge. No socket binds to these addresses.
 type serverPackets struct {
@@ -155,7 +159,7 @@ type serverPackets struct {
 	mu     sync.Mutex
 	byID   map[mux.SessionAddr]netip.AddrPort
 	byPeer map[netip.AddrPort]mux.SessionAddr
-	next   netip.AddrPort
+	nextIP netip.Addr
 }
 
 func newServerPackets(pc sessionPackets, local *net.UDPAddr) *serverPackets {
@@ -163,7 +167,7 @@ func newServerPackets(pc sessionPackets, local *net.UDPAddr) *serverPackets {
 		sessionPackets: pc, local: local,
 		byID:   make(map[mux.SessionAddr]netip.AddrPort),
 		byPeer: make(map[netip.AddrPort]mux.SessionAddr),
-		next:   netip.MustParseAddrPort("127.0.0.1:1"),
+		nextIP: peerPrefix.Addr().Next(),
 	}
 }
 
@@ -193,16 +197,12 @@ func (s *serverPackets) peerFor(id mux.SessionAddr) (netip.AddrPort, bool) {
 	for other := range s.byID {
 		s.live(other)
 	}
-	peer := s.next
-	if len(s.byID) >= MaxPeers || !peer.Addr().IsLoopback() {
+	if len(s.byID) >= MaxPeers || !peerPrefix.Contains(s.nextIP) {
 		return netip.AddrPort{}, false
 	}
+	peer := netip.AddrPortFrom(s.nextIP, 1)
 	s.byID[id], s.byPeer[peer] = peer, id
-	if peer.Port() == 65535 {
-		s.next = netip.AddrPortFrom(peer.Addr().Next(), 1)
-	} else {
-		s.next = netip.AddrPortFrom(peer.Addr(), peer.Port()+1)
-	}
+	s.nextIP = s.nextIP.Next()
 	return peer, true
 }
 
@@ -226,7 +226,7 @@ func (s *serverPackets) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if !ok || a == nil || a.Port < 1 || a.Port > 65535 || a.Zone != "" {
 		return 0, turnrelay.ErrPeer
 	}
-	peer := netip.AddrPortFrom(a.AddrPort().Addr().Unmap(), uint16(a.Port))
+	peer := a.AddrPort()
 	s.mu.Lock()
 	id, ok := s.byPeer[peer]
 	ok = ok && s.live(id)

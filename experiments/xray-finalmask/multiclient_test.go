@@ -151,7 +151,7 @@ func runMultiClient(t *testing.T, f *fixture, count int, restartTURN bool) {
 		}
 		checkBytes(t, p.server, tag)
 		openUS[i] = time.Since(begin).Microseconds()
-		peer := p.server.RemoteAddr().String()
+		peer := logicalPeer(t, p.server.RemoteAddr()).String()
 		if peers[peer] {
 			t.Fatalf("client %d shares peer %s", i, peer)
 		}

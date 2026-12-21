@@ -36,15 +36,23 @@ func (q *queuedSessions) WriteTo(p []byte, addr net.Addr) (int, error) {
 	return len(p), nil
 }
 
+func logicalPeer(t *testing.T, addr net.Addr) *net.UDPAddr {
+	t.Helper()
+	peer, ok := addr.(*net.UDPAddr)
+	if !ok || peer == nil || peer.Port != 1 || !netip.MustParsePrefix("2001:db8::/32").Contains(peer.AddrPort().Addr()) {
+		t.Fatalf("want IPv6 documentation peer on port 1, got %v", addr)
+	}
+	return peer
+}
+
 func readPeer(t *testing.T, s *serverPackets, want byte) *net.UDPAddr {
 	t.Helper()
 	var buf [1]byte
 	n, addr, err := s.ReadFrom(buf[:])
-	peer, ok := addr.(*net.UDPAddr)
-	if err != nil || n != 1 || buf[0] != want || !ok || !peer.IP.IsLoopback() {
-		t.Fatalf("want packet %d from loopback, got %v from %v, error %v", want, buf, addr, err)
+	if err != nil || n != 1 || buf[0] != want {
+		t.Fatalf("want packet %d, got %v from %v, error %v", want, buf, addr, err)
 	}
-	return peer
+	return logicalPeer(t, addr)
 }
 
 func TestSessionIsolation(t *testing.T) {
@@ -55,7 +63,10 @@ func TestSessionIsolation(t *testing.T) {
 	}
 	s := newServerPackets(q, nil)
 	first, second := readPeer(t, s, 5), readPeer(t, s, 1)
-	if first.String() == second.String() || readPeer(t, s, 0).String() != first.String() {
+	if first.AddrPort() != netip.MustParseAddrPort("[2001:db8::1]:1") {
+		t.Fatalf("unexpected first peer %v", first)
+	}
+	if first.IP.Equal(second.IP) || readPeer(t, s, 0).AddrPort() != first.AddrPort() {
 		t.Fatal("wanted distinct, stable UDP peers")
 	}
 	for _, addr := range []net.Addr{
@@ -64,14 +75,14 @@ func TestSessionIsolation(t *testing.T) {
 		&net.UDPAddr{IP: first.IP, Port: first.Port - 65536},
 		&net.UDPAddr{IP: first.IP, Port: first.Port, Zone: "zone"},
 		&net.UDPAddr{IP: net.IPv4zero, Port: first.Port},
+		&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: first.Port},
+		&net.UDPAddr{IP: net.IPv6loopback, Port: first.Port},
 		&net.UDPAddr{IP: first.IP, Port: 1234},
 	} {
 		if _, err := s.WriteTo([]byte{1}, addr); !errors.Is(err, turnrelay.ErrPeer) {
 			t.Fatalf("invalid peer %v: %v", addr, err)
 		}
 	}
-	// Xray reconstructs its UDP destination using a four-byte IPv4 address.
-	first.IP = first.IP.To4()
 	for _, addr := range []net.Addr{second, first} {
 		if _, err := s.WriteTo([]byte{1}, addr); err != nil {
 			t.Fatal(err)
@@ -127,11 +138,18 @@ func TestPeerAddressExhaustion(t *testing.T) {
 		live:  map[mux.SessionAddr]bool{a: true, b: true},
 	}
 	s := newServerPackets(q, nil)
-	last := netip.MustParseAddrPort("127.255.255.255:65535")
-	s.next = last
+	last := netip.MustParseAddrPort("[2001:db8:ffff:ffff:ffff:ffff:ffff:ffff]:1")
+	s.nextIP = last.Addr()
 	for _, want := range []byte{2, 0} {
 		if got := readPeer(t, s, want).AddrPort(); got != last {
-			t.Fatalf("want last loopback peer %v, got %v", last, got)
+			t.Fatalf("want last documentation peer %v, got %v", last, got)
 		}
+	}
+	delete(q.live, a)
+	if _, ok := s.peerFor(b); ok {
+		t.Fatal("address exhaustion must persist after expiry")
+	}
+	if _, err := s.WriteTo([]byte{1}, net.UDPAddrFromAddrPort(last)); !errors.Is(err, turnrelay.ErrPeer) {
+		t.Fatalf("expired last peer: %v", err)
 	}
 }
