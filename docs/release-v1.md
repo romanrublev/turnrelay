@@ -6,8 +6,11 @@ The v1.0.1 release covers the Go library. The adapters use separate tags
 and require registration by the host. The release does not imply
 upstream acceptance.
 
-The ongoing 24-hour run covers v1.0.0 only. Repeat it on v1.0.1 to cover
-the handover fix. Independent integrator validation and external deployments
+At release, the 24-hour run covered v1.0.0. As of 2026-12-21 23:20 MSK,
+a separate run on v1.0.1 (`27ab590`) was in progress with results pending.
+[`TestSoak`](../benchmark_test.go) checks steady loopback echoes without
+calling `Handover`. The [worker tests](../mux/worker_test.go) exercise the
+handover fix. Independent integrator validation and external deployments
 of these versions remain unverified.
 
 ## Changes for hosts migrating from 0.x

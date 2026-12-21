@@ -34,12 +34,15 @@ make soak SOAK=2m
 make soak SOAK=24h
 ```
 
-The soak test checks sequence numbers and bytes and logs heap size and
+[`TestSoak`](../benchmark_test.go) checks sequence numbers and bytes in a
+steady loopback exchange without calling `Handover`. It logs heap size and
 goroutine counts. A short run is a smoke test. Review the full 24-hour series
-and reproduce sustained changes above 5%. The ongoing v1.0.0 run excludes
-the v1.0.1 handover fix. Still needed are
-independent relay baselines, loss and jitter runs and measurements of CPU,
-RSS and recovery time on representative hosts.
+and reproduce sustained changes above 5%.
+
+The v1.0.0 run predates the handover fix. As of 2026-12-21 23:20 MSK, a
+separate 24-hour run on v1.0.1 (`27ab590`) was in progress with results
+pending. Still needed are independent relay baselines, loss and jitter
+runs and measurements of CPU, RSS and recovery time on representative hosts.
 
 ## Repeating the loss and recovery experiment
 

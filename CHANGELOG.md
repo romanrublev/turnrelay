@@ -7,7 +7,9 @@
 - Fixed a race that could drop a `Handover` request during worker setup
   or just after `WaitReady` returned. The public API is unchanged.
 - `singbox/v1.0.1` and `xray/v0.1.1` require Core v1.0.1.
-- The ongoing 24-hour test covers v1.0.0 only. This fix needs a separate run.
+- The 24-hour test at release covered v1.0.0. A [separate run](docs/release-v1.md)
+  on v1.0.1 has started. Results are pending. The test checks steady echo
+  traffic without calling `Handover`.
 
 ## Core v1.0.0 · 21 December 2026
 

@@ -119,7 +119,8 @@ On 14 November hl2mp proposed multiple server passwords and live reload in
 The [API contract](api-v1.md) covers all public core packages. Run
 `make api-check` to check declarations and exercise a separate Go host.
 
-The 24-hour test of v1.0.0 was still running at release. A separate run
-for v1.0.1 and the independent integration review are [pending](release-v1.md).
+The 24-hour test of v1.0.0 was still running at release. A [separate run](release-v1.md)
+on v1.0.1 has started. It checks steady echo traffic without calling
+`Handover`. Results and independent integration review are pending.
 We have no verified external deployment of these versions. The release does
 not imply upstream acceptance by either engine project.
