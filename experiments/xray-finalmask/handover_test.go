@@ -1,0 +1,170 @@
+package finalmask_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
+	"github.com/romanrublev/turnrelay"
+	"github.com/romanrublev/turnrelay/mux"
+	"github.com/romanrublev/turnrelay/obfs"
+	"github.com/romanrublev/turnrelay/obfs/obfstest"
+	"github.com/romanrublev/turnrelay/relay/turntest"
+	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/transport/internet"
+	"github.com/xtls/xray-core/transport/internet/kcp"
+	"github.com/xtls/xray-core/transport/internet/stat"
+)
+
+type fixture struct {
+	ctx    context.Context
+	mask   internet.FinalMask
+	dest   xnet.Destination
+	client *turnrelay.Dialer
+	turn   *turntest.Server
+}
+
+func loopback(t *testing.T) *fixture {
+	t.Helper()
+	turn := turntest.Start(t)
+	cert, err := selfsign.GenerateSelfSigned()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exit := obfstest.ListenSRTPCert(t, &cert)
+	const password = "loopback-only"
+	client, err := turnrelay.New(turnrelay.Config{
+		TURNServer: turn.Addr(), TURNUsername: turn.Username, TURNPassword: turn.Password,
+		Server: exit.Addr().AddrPort(), ServerFingerprint: obfs.CertFingerprint(cert),
+		Mode: turnrelay.ModeSRTP, Password: password, Connections: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old SRTP path can disappear without a close notification.
+	server := mux.NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 2 * time.Second})
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	f := &fixture{
+		ctx: ctx, client: client, turn: turn, dest: xnet.DestinationFromAddr(exit.Addr()),
+		mask: internet.NewFinalMask(nil, []internet.UDPMask{pairedMask{client, server}}, nil),
+	}
+	var workers sync.WaitGroup
+	t.Cleanup(func() {
+		cancel()
+		client.Close()
+		server.Close()
+		workers.Wait()
+	})
+	workers.Go(func() {
+		for {
+			conn, err := exit.Accept(ctx)
+			if err != nil {
+				return
+			}
+			workers.Go(func() {
+				if err := server.Handle(ctx, conn); errors.Is(err, mux.ErrAuth) {
+					t.Error(err)
+				}
+			})
+		}
+	})
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.WaitReady(ctx, 1); err != nil {
+		t.Fatalf("TURN startup: %v (%+v)", err, client.Stats())
+	}
+	if n := turn.Allocations(); n != 1 {
+		t.Fatalf("startup: got %d TURN allocations, want 1", n)
+	}
+	return f
+}
+
+func TestMKCPHandover(t *testing.T) {
+	f := loopback(t)
+	config := kcp.NewConfig().(*kcp.Config)
+	if config.Mtu > maxPacket {
+		t.Fatalf("mKCP MTU %d exceeds %d", config.Mtu, maxPacket)
+	}
+	settings := &internet.MemoryStreamConfig{ProtocolSettings: config, FinalMask: f.mask}
+	accepted := make(chan net.Conn, 1)
+	listener, err := kcp.NewListener(f.ctx, f.dest.Address, f.dest.Port, settings, func(_ context.Context, conn stat.Connection) {
+		select {
+		case accepted <- conn:
+		default:
+			t.Error("unexpected mKCP connection")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := kcp.DialKCP(f.ctx, f.dest, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// End the test sessions immediately instead of waiting for mKCP's
+	// asynchronous graceful-close timers after the loopback path goes away.
+	defer client.(*kcp.Connection).SetState(kcp.StateTerminated)
+	deadline, _ := f.ctx.Deadline()
+	if err := client.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Write([]byte("open")); err != nil {
+		t.Fatal(err)
+	}
+	var server net.Conn
+	select {
+	case server = <-accepted:
+	case <-f.ctx.Done():
+		t.Fatalf("mKCP accept: %v (%+v)", f.ctx.Err(), f.client.Stats())
+	}
+	defer server.(*kcp.Connection).SetState(kcp.StateTerminated)
+	if err := server.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	checkBytes(t, server, []byte("open"))
+	exchange(t, client, server)
+	before := f.client.Stats().Restarts
+	f.turn.Restart(t)
+	if n := f.turn.Allocations(); n != 0 {
+		t.Fatalf("after TURN restart: got %d allocations, want 0", n)
+	}
+	f.client.Handover("loopback TURN restart")
+	// Submit data on the original endpoints without waiting for readiness.
+	exchange(t, client, server)
+	if n := f.turn.Allocations(); n != 1 || f.client.Stats().Restarts <= before {
+		t.Fatalf("expected one replacement TURN allocation, got %d (%+v)", n, f.client.Stats())
+	}
+	if listener.ActiveConnections() != 1 || len(accepted) != 0 {
+		t.Fatalf("expected the original mKCP stream only, got %d active", listener.ActiveConnections())
+	}
+	t.Log("verified 32 KiB each way before and after handover, TURN allocations 1 -> 0 -> 1, one mKCP stream")
+}
+
+func exchange(t *testing.T, client, server net.Conn) {
+	t.Helper()
+	for _, pair := range [][2]net.Conn{{client, server}, {server, client}} {
+		p := make([]byte, 32*1024)
+		rand.Read(p)
+		if n, err := pair[0].Write(p); err != nil || n != len(p) {
+			t.Fatalf("mKCP write: %d bytes, %v", n, err)
+		}
+		checkBytes(t, pair[1], p)
+	}
+}
+
+func checkBytes(t *testing.T, r io.Reader, want []byte) {
+	t.Helper()
+	got := make([]byte, len(want))
+	if n, err := io.ReadFull(r, got); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("mKCP integrity failure after %d/%d bytes: %v", n, len(want), err)
+	}
+}
