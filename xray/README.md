@@ -108,7 +108,9 @@ not measure automatic outage detection, recovery time or packet loss.
 The Xray main snapshot `900fb489636b` moved the manager and link types.
 [The compatibility patch](compat/900fb489636b.patch) adapts this module
 and its test host for that exact snapshot. It leaves Xray itself untouched.
-Test it in a temporary copy from this directory.
+The temporary copy pins `go-internal` so `go mod tidy` can resolve `fmtsort`
+for the `yaml.v2` tests without looking up the latest version. Run these
+commands from this directory.
 
 ```sh
 root=$(cd .. && pwd)
@@ -117,6 +119,7 @@ cp -R . "$tmp/"
 cd "$tmp"
 git apply compat/900fb489636b.patch
 go mod edit -replace=github.com/romanrublev/turnrelay="$root" \
+    -require=github.com/rogpeppe/go-internal@v1.16.0 \
     -require=github.com/xtls/xray-core@v1.260327.1-0.20261221023941-900fb489636b
 go mod tidy
 go test -race ./...

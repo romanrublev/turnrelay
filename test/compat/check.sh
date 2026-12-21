@@ -15,7 +15,9 @@ check_xray() (
     if [[ $src == xray ]]; then
         cp -R "$root/xray/." .
         git apply compat/900fb489636b.patch
-        go mod edit -replace="$module=$root"
+        # Pin fmtsort for yaml.v2's tests so tidy skips the latest-version lookup.
+        go mod edit -replace="$module=$root" \
+            -require=github.com/rogpeppe/go-internal@v1.16.0
     else
         cp -R "$root/experiments/xray-finalmask/." .
     fi
