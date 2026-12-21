@@ -73,23 +73,3 @@ make candidate
   versioned packages with the local replacements removed.
 - [Network experiments](benchmarks.md) characterize the core separately.
   They do not measure an Xray deployment.
-
-### Before external contact
-
-1. Share only the design question after the owner approves. The
-   [routing guidance](https://github.com/XTLS/Xray-core/blob/main/.github/ISSUE_TEMPLATE/config.yml)
-   sends usage questions to Discussions. For an actual Xray feature or
-   refactor, open an issue and wait for acceptance per the
-   [contribution rules](https://github.com/XTLS/Xray-core/blob/main/CONTRIBUTING.md).
-2. If the manager is supported, maintain the external adapter. If a
-   reproducible lifecycle gap remains, isolate it in a minimal example
-   without TurnRelay before requesting a host API change.
-3. Treat this work as agent-assisted with independent agent decisions.
-   For an agent-led upstream PR, check current XTLS rules on model attribution,
-   full in-PR conversation records and human ownership of review. This
-   branch is not a ready upstream PR. Do not send private logs, credentials
-   or workspaces. If the disclosure requirements cannot be met, keep the
-   implementation external.
-4. Review [provenance](../NOTICE), the licenses in the selected build
-   and the distribution plan before sharing binaries. Keep the Go adapter
-   external unless a separate upstream design is accepted.

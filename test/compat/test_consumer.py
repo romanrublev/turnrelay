@@ -33,6 +33,15 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(source.read_text(), data)
         return self.out.read_text()
 
+    def test_release_archive_stops_at_nested_go_modules(self):
+        names = ['go.mod', 'main.go', 'examples/README.md', 'examples/demo/main.go',
+                 'examples/demo/go.mod', 'examples/demo/docs/help.md',
+                 'experiments/lab/go.mod', 'experiments/lab/lab_test.go',
+                 'xray/go.mod', 'xray/handler.go', 'examples/demo-extra/guide.md']
+        self.assertEqual(list(consumer.module_files(names)), [
+            'go.mod', 'main.go', 'examples/README.md', 'examples/demo-extra/guide.md'])
+        self.assertEqual(list(consumer.module_files(['go.mod', 'main.go'])), ['go.mod', 'main.go'])
+
     def test_versions_in_copies_only(self):
         self.assertEqual(self.prepare(self.original, 'development'), self.original)
         for mode, version in [('candidate', self.version + '-rc.1'), ('release', self.version)]:

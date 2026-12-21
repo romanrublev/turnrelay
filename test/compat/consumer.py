@@ -46,6 +46,12 @@ def prepare_manifest(source, module, manifest, mode, root_version):
         raise ValueError(f'unexpected replacement in {module}')
 
 
+def module_files(names):
+    # Go omits the entire subtree of each nested module from the parent zip.
+    nested = tuple(name[:-len('go.mod')] for name in names if name.endswith('/go.mod'))
+    return (name for name in names if not name.startswith(nested))
+
+
 def package(proxy, module, source, versions, mode):
     version = versions['core' if source == ROOT else source.name]
     dest = proxy / module / '@v'
@@ -58,9 +64,7 @@ def package(proxy, module, source, versions, mode):
     prepare_manifest(source, module, manifest, mode, versions['core'])
     with zipfile.ZipFile(dest / f'{version}.zip', 'w') as archive:
         files = subprocess.check_output(['git', 'ls-files', '-z', '--', '.'], cwd=source)
-        for name in files.decode().split('\0'):
-            if not name or (source == ROOT and name.split('/')[0] in ('singbox', 'xray')):
-                continue
+        for name in module_files(files.decode().split('\0')[:-1]):
             archive.write(manifest if name == 'go.mod' else source / name, f'{module}@{version}/{name}')
         if source != ROOT:
             archive.write(ROOT / 'LICENSE', f'{module}@{version}/LICENSE')
