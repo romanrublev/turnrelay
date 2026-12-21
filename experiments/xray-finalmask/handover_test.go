@@ -59,11 +59,14 @@ func newLoopback(t *testing.T, automatic bool, timeout time.Duration) *fixture {
 		config.DialContext = DialWithRecovery
 	}
 	// The old SRTP path can disappear without a close notification.
-	server := mux.NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 2 * time.Second})
+	server, mask, err := NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 2 * time.Second}, config.Server)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	f := &fixture{
 		ctx: ctx, cancel: cancel, server: server, turn: turn,
-		serverMask: Server(server, config.Server),
+		serverMask: mask,
 		dest:       xnet.DestinationFromAddr(exit.Addr()), config: config,
 	}
 	var workers sync.WaitGroup

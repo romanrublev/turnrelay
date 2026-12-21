@@ -21,11 +21,33 @@ func Client(d *turnrelay.Dialer) internet.FinalMask {
 	return internet.NewFinalMask(nil, []internet.UDPMask{clientMask{d}}, nil)
 }
 
-// Server uses a mux.NewServer instance for one listener. The local address
-// identifies the exit to mKCP without binding a socket. Closing the listener
-// closes the mux server.
-func Server(s *mux.Server, local netip.AddrPort) internet.FinalMask {
-	return internet.NewFinalMask(nil, []internet.UDPMask{serverMask{s, local}}, nil)
+// NewServer creates a mux server and its UDP mask for one mKCP listener.
+// The local endpoint identifies the exit without binding a socket. Pass
+// accepted allocations to the server's Handle method. Close the server if
+// setup fails. Closing the listener also closes the mux server.
+//
+// The password must be nonempty. Queue depths may be 0 through 65536.
+// ZombieAfter must be zero or at least 4 ns. Zero selects Core's defaults.
+// On error the returned mask rejects both UDP operations.
+func NewServer(opts mux.ServerOptions, local netip.AddrPort) (*mux.Server, internet.FinalMask, error) {
+	const maxQueue = 1 << 16
+	var s *mux.Server
+	var err error
+	switch {
+	case !validEndpoint(local):
+		err = errors.New("finalmask: invalid local endpoint")
+	case opts.Password == "":
+		err = errors.New("finalmask: missing mux password")
+	case opts.UplinkQueue < 0 || opts.UplinkQueue > maxQueue || opts.DownlinkQueue < 0 || opts.DownlinkQueue > maxQueue:
+		err = errors.New("finalmask: queue depths must be in [0,65536]")
+	case opts.ZombieAfter != 0 && opts.ZombieAfter/4 <= 0:
+		// Core starts a reaper with a ticker at one quarter of this interval.
+		err = errors.New("finalmask: ZombieAfter must be zero or at least 4 ns")
+	default:
+		s = mux.NewServer(opts)
+	}
+	// A zero-value FinalMask would let Xray use its direct UDP transport.
+	return s, internet.NewFinalMask(nil, []internet.UDPMask{serverMask{s, local}}, nil), err
 }
 
 func validEndpoint(ap netip.AddrPort) bool {
