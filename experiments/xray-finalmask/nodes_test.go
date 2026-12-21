@@ -123,6 +123,10 @@ func (l nodeLab) syncTrial(ctx context.Context, trial int, send, await string) e
 }
 
 func (l *nodeLab) startExit(t *testing.T, trials int) {
+	l.startExitWithPassword(t, trials, nodePassword)
+}
+
+func (l *nodeLab) startExitWithPassword(t *testing.T, trials int, password string) {
 	cert, err := selfsign.GenerateSelfSigned()
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +137,7 @@ func (l *nodeLab) startExit(t *testing.T, trials int) {
 	}
 	t.Cleanup(func() { exit.Close() })
 	l.exit = exit.Addr().(*net.UDPAddr).AddrPort()
-	server, _, err := NewServer(mux.ServerOptions{Password: nodePassword, AllocationIdleTimeout: 5 * time.Second}, l.exit)
+	server, _, err := NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 5 * time.Second}, l.exit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,6 +347,18 @@ func (l nodeLab) measure(t *testing.T, r *nodeResult) (err error) {
 			}
 		}()
 	}
+	return r.exchange(t, cfg, func(send, await string) error {
+		if send == "start" {
+			if err := l.checkAccepts(r); err != nil {
+				return err
+			}
+		}
+		return l.syncTrial(ctx, r.Trial, send, await)
+	})
+}
+
+func (r *nodeResult) exchange(t *testing.T, cfg turnrelay.Config, barrier func(string, string) error) (err error) {
+	ctx := t.Context()
 	d, err := turnrelay.New(cfg)
 	if err != nil {
 		return err
@@ -376,10 +392,7 @@ func (l nodeLab) measure(t *testing.T, r *nodeResult) (err error) {
 	if _, err := r.echo(c, 64, time.Now().Add(10*time.Second)); err != nil {
 		return fmt.Errorf("warmup: %w", err)
 	}
-	if err := l.checkAccepts(r); err != nil {
-		return err
-	}
-	if err := l.syncTrial(ctx, r.Trial, "start", "active"); err != nil {
+	if err := barrier("start", "active"); err != nil {
 		return err
 	}
 	baseline := time.Now().Add(25 * time.Second)
@@ -396,10 +409,10 @@ func (l nodeLab) measure(t *testing.T, r *nodeResult) (err error) {
 	r.Before = d.Stats().Restarts
 	t.Logf("trial %d baseline %.3f Mbps, requesting %s", r.Trial, r.Mbps, r.Fault)
 	defer func() {
-		err = errors.Join(err, l.syncTrial(ctx, r.Trial, "preclose", "sampled"))
+		err = errors.Join(err, barrier("preclose", "sampled"))
 	}()
 	start := time.Now()
-	err = l.syncTrial(ctx, r.Trial, "fault", "down")
+	err = barrier("fault", "down")
 	if err == nil {
 		_, err = r.echo(c, 64, start.Add(nodeLimit))
 	}
