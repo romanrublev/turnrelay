@@ -18,9 +18,10 @@ class ManifestTests(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
         self.core = consumer.CORE
+        self.version = consumer.RELEASE['core']
         self.adapter = self.root / 'xray'
         self.adapter.mkdir()
-        self.original = (f'module {self.core}/xray\n\nrequire {self.core} v1.0.0\n\n'
+        self.original = (f'module {self.core}/xray\n\nrequire {self.core} {self.version}\n\n'
                          f'replace {self.core} => ..\n')
         self.out = self.root / 'out.mod'
 
@@ -34,13 +35,13 @@ class ManifestTests(unittest.TestCase):
 
     def test_versions_in_copies_only(self):
         self.assertEqual(self.prepare(self.original, 'development'), self.original)
-        for mode, version in [('candidate', 'v1.0.0-rc.1'), ('release', 'v1.0.0')]:
+        for mode, version in [('candidate', self.version + '-rc.1'), ('release', self.version)]:
             copy = self.prepare(self.original, mode)
             self.assertIn(f'require {self.core} {version}\n', copy)
             self.assertNotIn('replace', copy)
 
     def test_reject_manifest_drift(self):
-        for old, new in [('/xray', '/wrong'), ('v1.0.0', 'v0.0.0'), ('..', '../wrong')]:
+        for old, new in [('/xray', '/wrong'), (self.version, 'v0.0.0'), ('..', '../wrong')]:
             with self.subTest(old=old), self.assertRaises(ValueError):
                 self.prepare(self.original.replace(old, new))
 
@@ -60,7 +61,8 @@ class ManifestTests(unittest.TestCase):
         index = json.loads((out / 'manifest.json').read_text())
         self.assertEqual(index['status'], 'unpublished')
         self.assertEqual({m['tag'] for m in index['modules'].values()},
-                         {'v1.0.0', 'xray/v0.1.0', 'singbox/v1.0.0'})
+                         {self.version, 'xray/' + consumer.RELEASE['xray'],
+                          'singbox/' + consumer.RELEASE['singbox']})
         for module in index['modules'].values():
             data = (out / module['manifest']).read_bytes()
             self.assertEqual(module['sha256'], hashlib.sha256(data).hexdigest())
