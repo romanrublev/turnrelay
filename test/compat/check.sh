@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep compatibility experiments out of the three checked-in module graphs.
+# Keep compatibility experiments out of the checked-in module graphs.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
@@ -7,16 +7,41 @@ trap 'rm -rf -- "$tmp"' EXIT
 export GOWORK=off
 module=github.com/romanrublev/turnrelay
 cd "$tmp"
+xray=github.com/xtls/xray-core
+check_xray() (
+    local src=$1 version=$2
+    mkdir "$tmp/$src"
+    cd "$tmp/$src"
+    if [[ $src == xray ]]; then
+        cp -R "$root/xray/." .
+        git apply compat/900fb489636b.patch
+        go mod edit -replace="$module=$root"
+    else
+        cp -R "$root/experiments/xray-finalmask/." .
+    fi
+    go mod edit -require="$xray@$version"
+    go mod tidy
+    go list -m "$xray"
+    [[ $(go list -m -f '{{.Version}}' "$xray") == "$version" ]] || {
+        echo "Go selected another Xray version, expected $version" >&2
+        exit 1
+    }
+    go vet ./...
+    go test -race -count=1 -timeout=90s ./...
+)
+
 case "${1:-}" in
   xray-main)
-    cp -R "$root/xray/." .
-    git apply compat/900fb489636b.patch
-    go mod edit -replace="$module=$root" \
-      -require=github.com/xtls/xray-core@v1.260327.1-0.20261221023941-900fb489636b
-    go mod tidy
-    go list -m github.com/xtls/xray-core
-    go vet ./...
-    go test -race -count=1 ./...
+    check_xray xray v1.260327.1-0.20261221023941-900fb489636b
+    ;;
+  xray-tip)
+    # Resolve once so both tests use the same commit even if main advances.
+    sha=$(git ls-remote --exit-code https://github.com/XTLS/Xray-core.git refs/heads/main | cut -f1)
+    [[ $sha =~ ^[0-9a-f]{40}$ ]]
+    echo "Xray-core main at $sha"
+    version=$(go list -m -f '{{.Version}}' "$xray@$sha")
+    check_xray xray "$version"
+    check_xray finalmask "$version"
     ;;
   mihomo)
     go mod init example.org/host
@@ -42,5 +67,5 @@ GO
     go list -m github.com/sagernet/sing-box
     go test -race -count=1 "$module/singbox"
     ;;
-  *) echo 'expected xray-main, latest-sing-box or mihomo' >&2; exit 2 ;;
+  *) echo 'expected xray-main, xray-tip, latest-sing-box or mihomo' >&2; exit 2 ;;
 esac

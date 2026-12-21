@@ -23,7 +23,10 @@ jobs:
             go.sum
             singbox/go.sum
             xray/go.sum
+            examples/xray-paired/go.sum
+            experiments/xray-finalmask/go.sum
       - run: make check
+      - run: make check-xray-examples
       - run: make api-check notices
       - name: Check manifests
         run: git diff --exit-code -- '*.mod' '*.sum'

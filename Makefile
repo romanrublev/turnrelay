@@ -15,10 +15,10 @@ graph:
 	@deps=$$(go list -deps .) || exit 1; \
 	if echo "$$deps" | grep -E '^github.com/(sagernet|xtls|bogdanfinn|xtaci)/'; then echo 'unexpected dependency of core'; exit 1; fi
 
-.PHONY: xray xray-main consumers mihomo check-latest check
+.PHONY: xray xray-main xray-tip consumers mihomo check-latest check
 xray:
 	cd xray && go vet ./... && go test -race -count=1 ./...
-xray-main mihomo:
+xray-main xray-tip mihomo:
 	bash test/compat/check.sh $@
 consumers:
 	python3 test/compat/consumer.py
@@ -66,3 +66,15 @@ api-check:
 notices:
 	@set -e; os=$$(go env GOOS); arch=$$(go env GOARCH); \
 	python3 test/compat/inventory.py --bundle "dist/notices/$$os-$$arch.zip"
+
+.PHONY: xray-paired xray-finalmask check-xray-examples
+xray-paired:
+	cd examples/xray-paired && GOWORK=off go run -mod=readonly .
+xray-finalmask:
+	cd experiments/xray-finalmask && GOWORK=off go test -mod=readonly -race -v -count=1 -timeout=90s ./...
+check-xray-examples:
+	@set -e; export GOWORK=off; for dir in examples/xray-paired experiments/xray-finalmask; do \
+		(cd "$$dir" && go mod tidy -diff && go mod verify && go vet -mod=readonly ./...); \
+	done
+	cd examples/xray-paired && GOWORK=off go test -mod=readonly -race -count=1 -timeout=90s ./...
+	$(MAKE) xray-paired xray-finalmask
