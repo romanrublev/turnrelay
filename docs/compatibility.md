@@ -33,7 +33,8 @@ Go modules so that the Xray revision in one does not change the other.
 | Command | Scope | Limit |
 | --- | --- | --- |
 | [`make xray-paired`](../examples/xray-paired/README.md) | Xray v26.11.9, Core v1.0.1 and `xray/v0.1.1`. Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | Uses the published modules. Run `make xray` to test adapter changes in the checkout. |
-| [`make xray-finalmask`](../experiments/xray-finalmask/README.md) | mKCP client and server using UDP FinalMask on Xray `main` snapshot `900fb489636b`. | Separate experiment. It does not add FinalMask support to the released adapter or stock JSON. |
+| [`make xray-finalmask`](../experiments/xray-finalmask/README.md) | Multiple mKCP clients on one UDP FinalMask listener, explicit and automatic recovery on Xray `900fb489636b`. | Separate experiment. It does not add FinalMask support to the released adapter or stock JSON. |
+| [`make xray-compare`](../experiments/xray-finalmask/RESULTS.md) | Five loopback scenarios on the same [PR #7532 revision](https://github.com/XTLS/Xray-core/pull/7532) `08c59e75ed22`. | Opt-in only. Compiles third-party PR code in a temporary module. |
 
 ## Pinned checks and upstream changes
 

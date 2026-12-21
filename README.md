@@ -36,15 +36,18 @@ flows. Look for two distinct sessions before the restart, the same sessions
 after handover and zero active workers on shutdown. This exercise doesn't
 test automatic outage detection.
 
-For the separate [UDP FinalMask experiment](experiments/xray-finalmask/README.md),
-run the loopback mKCP lab on the pinned Xray `main` snapshot `900fb489636b`.
-The race detector requires a C compiler.
+The [UDP FinalMask experiment](experiments/xray-finalmask/README.md)
+connects multiple clients to one mKCP listener and tests automatic
+recovery after a loopback TURN restart. It pins Xray `900fb489636b`
+and requires a C compiler for race detection.
 
 ```sh
 make xray-finalmask
 ```
 
-The released Xray adapter does not include FinalMask support.
+[Compare the paths](experiments/xray-finalmask/RESULTS.md) with direct
+mKCP and the standard TURN proposal. FinalMask and automatic recovery
+are experimental and separate from the released Xray adapter.
 
 ## Install in a Go application
 

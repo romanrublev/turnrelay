@@ -18,9 +18,10 @@ write only confirms queueing. Check an application reply after switching paths.
 
 `make xray-finalmask` runs the [loopback mKCP experiment](../experiments/xray-finalmask/README.md)
 with client and server on the pinned Xray `main` snapshot `900fb489636b`.
-The test checks 32 KiB in each direction on one mKCP stream before and
-after a local TURN restart. The host calls `Handover` on the paired
-TurnRelay session.
+Independent clients share one mKCP listener. Tests check the original
+streams across a handover affecting one client and an automatic recovery
+after a shared TURN restart. The latter opts into a three-second timeout
+on inbound traffic from the TURN socket. It leaves Core defaults unchanged.
 The experiment controls both endpoints and requires a C compiler for the
 race detector. Its scope excludes arbitrary UDP destinations and stock JSON
 configuration.
@@ -65,7 +66,9 @@ The [discussion draft](xray-discussion.md) asks for design guidance. On
 2026-12-21 [#7532](https://github.com/XTLS/Xray-core/pull/7532) was open at
 `08c59e75ed22`. Its [author's update](https://github.com/XTLS/Xray-core/pull/7532#issuecomment-7795352915)
 describes the move to the owner context and server-specific credentials.
-Recheck its status before posting. No benchmark here measures that PR.
+Recheck its status before posting. The [loopback comparison](../experiments/xray-finalmask/RESULTS.md)
+uses this exact PR revision for every arm, including direct mKCP. The
+standard mask is client-only. The paired mask requires a cooperating exit.
 
 | Contract | Standard TURN proposal | Paired outbound |
 | --- | --- | --- |
@@ -83,6 +86,9 @@ credentials are necessary. Dependencies must be cached or downloadable.
 ```sh
 make xray
 make xray-main
+make xray-finalmask
+# Optional, downloads and builds the pinned PR if missing from the Go cache.
+TRIALS=1 make xray-compare > comparison.jsonl
 make candidate
 (cd xray && go test -race -v -count=3 -timeout=90s ./...)
 ```
