@@ -1,7 +1,6 @@
-package finalmask_test
+package finalmask
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net"
@@ -15,42 +14,6 @@ import (
 func autoLoopback(t *testing.T) *fixture {
 	t.Helper()
 	return newLoopback(t, true, fixtureTimeout)
-}
-
-// Core v1.0.1 echoes mux probes every second even with idle applications,
-// but its supervisor keeps the last worker and zombie expiry takes 120s.
-// On this loopback path three seconds of silence at the TURN socket is
-// enough to retire it. The next write fails and Core retries with backoff.
-const turnSilence = 3 * time.Second
-
-type watchedTURN struct{ net.Conn }
-
-func dialWithRecovery(ctx context.Context, network, addr string) (net.Conn, error) {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, network, addr)
-	if err != nil {
-		return nil, err
-	}
-	// Wrapping a UDPConn skips Core's buffer tuning. Keep the same sizes.
-	if udp, ok := conn.(*net.UDPConn); ok {
-		_ = udp.SetReadBuffer(640 * 1024)
-		_ = udp.SetWriteBuffer(640 * 1024)
-	}
-	return watchedTURN{conn}, nil
-}
-
-func (c watchedTURN) Read(p []byte) (int, error) {
-	if err := c.SetReadDeadline(time.Now().Add(turnSilence)); err != nil {
-		_ = c.Close()
-		return 0, err
-	}
-	n, err := c.Conn.Read(p)
-	// Pion stops reading on any error. Retire the socket as well so
-	// that a write cannot keep succeeding without an inbound reader.
-	if err != nil {
-		_ = c.Close()
-	}
-	return n, err
 }
 
 func TestMKCPAutoRecovery(t *testing.T) {
@@ -103,7 +66,7 @@ func TestAutoRecoveryIdle(t *testing.T) {
 
 func TestAutoRecoveryCancel(t *testing.T) {
 	f := autoLoopback(t)
-	conn, err := f.mask.DialUDP(f.ctx, f.dest)
+	conn, err := f.clientMask.DialUDP(f.ctx, f.dest)
 	if err != nil {
 		t.Fatal(err)
 	}

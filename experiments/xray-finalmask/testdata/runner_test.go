@@ -1,4 +1,4 @@
-package finalmask_test
+package finalmask
 
 import (
 	"bufio"

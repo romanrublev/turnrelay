@@ -1,0 +1,231 @@
+// Package finalmask experimentally connects Xray's UDP FinalMask to TurnRelay.
+// Use only the UDP methods. Xray handles TCP separately.
+package finalmask
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"sync"
+
+	"github.com/romanrublev/turnrelay"
+	"github.com/romanrublev/turnrelay/mux"
+	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/transport/internet"
+)
+
+// Client uses the configured peer of a started Dialer. Each independent
+// mKCP client needs its own Dialer, which the caller must close.
+func Client(d *turnrelay.Dialer) internet.FinalMask {
+	return internet.NewFinalMask(nil, []internet.UDPMask{clientMask{d}}, nil)
+}
+
+// Server uses a mux.NewServer instance for one listener. The local address
+// identifies the exit to mKCP without binding a socket. Closing the listener
+// closes the mux server.
+func Server(s *mux.Server, local netip.AddrPort) internet.FinalMask {
+	return internet.NewFinalMask(nil, []internet.UDPMask{serverMask{s, local}}, nil)
+}
+
+func validEndpoint(ap netip.AddrPort) bool {
+	ip := ap.Addr().Unmap().WithZone("")
+	return ap.Port() != 0 && (ip.IsLoopback() || ip.IsGlobalUnicast() || ip.IsLinkLocalUnicast())
+}
+
+type clientMask struct{ dialer *turnrelay.Dialer }
+type serverMask struct {
+	server *mux.Server
+	local  netip.AddrPort
+}
+
+// Both roles must suppress both base UDP operations. Even a wrong-side
+// call must fail before Xray can dial or listen directly.
+func (clientMask) HandleDial()   {}
+func (clientMask) HandleListen() {}
+func (serverMask) HandleDial()   {}
+func (serverMask) HandleListen() {}
+
+func (clientMask) WrapPacketConnServer(context.Context, net.PacketConn) (net.PacketConn, error) {
+	return nil, errors.New("finalmask: client cannot listen")
+}
+
+func (serverMask) WrapPacketConnClient(context.Context, net.PacketConn, *xnet.Destination, *internet.MaskDialer) (net.PacketConn, error) {
+	return nil, errors.New("finalmask: server cannot dial")
+}
+
+func (m clientMask) WrapPacketConnClient(ctx context.Context, base net.PacketConn, dest *xnet.Destination, _ *internet.MaskDialer) (net.PacketConn, error) {
+	if ctx == nil || base != nil || m.dialer == nil || dest == nil {
+		return nil, turnrelay.ErrPeer
+	}
+	peer := m.dialer.ServerAddr()
+	if !validEndpoint(peer.AddrPort()) || *dest != xnet.DestinationFromAddr(peer) {
+		return nil, turnrelay.ErrPeer
+	}
+	pc, err := m.dialer.ListenPacket(ctx, peer.AddrPort())
+	if err != nil {
+		return nil, err
+	}
+	return framed{clientPackets{pc, peer}}, nil
+}
+
+func (m serverMask) WrapPacketConnServer(ctx context.Context, base net.PacketConn) (net.PacketConn, error) {
+	if ctx == nil || m.server == nil || !validEndpoint(m.local) {
+		return nil, errors.New("finalmask: expected context, mux server and local endpoint")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if base != nil {
+		return nil, errors.New("expected HandleListen to skip the base listener")
+	}
+	pc, ok := m.server.PacketConn().(sessionPackets)
+	if !ok {
+		return nil, errors.New("mux packet connection lacks HasSession")
+	}
+	return framed{newServerPackets(pc, net.UDPAddrFromAddrPort(m.local))}, nil
+}
+
+type clientPackets struct {
+	net.PacketConn
+	peer *net.UDPAddr
+}
+
+func (c clientPackets) WriteTo(p []byte, addr net.Addr) (int, error) {
+	// HandleDial makes Xray's PacketConnWrapper use 0.0.0.0:0.
+	a, ok := addr.(*net.UDPAddr)
+	if !ok || a == nil || a.Port != 0 || !a.IP.Equal(net.IPv4zero) || a.Zone != "" {
+		return 0, turnrelay.ErrPeer
+	}
+	return c.PacketConn.WriteTo(p, c.peer)
+}
+
+type sessionPackets interface {
+	net.PacketConn
+	HasSession(net.Addr) bool
+}
+
+// MaxPeers bounds the number of sessions tracked by one listener.
+const MaxPeers = 256
+
+// kcp.Listener needs UDP addresses even though the mux uses SessionAddr.
+// Only metadata crosses this bridge. No socket binds to these addresses.
+type serverPackets struct {
+	sessionPackets
+	local *net.UDPAddr
+
+	mu     sync.Mutex
+	byID   map[mux.SessionAddr]netip.AddrPort
+	byPeer map[netip.AddrPort]mux.SessionAddr
+	next   netip.AddrPort
+}
+
+func newServerPackets(pc sessionPackets, local *net.UDPAddr) *serverPackets {
+	return &serverPackets{
+		sessionPackets: pc, local: local,
+		byID:   make(map[mux.SessionAddr]netip.AddrPort),
+		byPeer: make(map[netip.AddrPort]mux.SessionAddr),
+		next:   netip.MustParseAddrPort("127.0.0.1:1"),
+	}
+}
+
+func (s *serverPackets) LocalAddr() net.Addr { return s.local }
+
+// Called with mu held. HasSession includes the mux's grace period during
+// handover. Never recycle an expired address: mKCP may still write to it.
+func (s *serverPackets) live(id mux.SessionAddr) bool {
+	if s.HasSession(id) {
+		return true
+	}
+	delete(s.byPeer, s.byID[id])
+	delete(s.byID, id)
+	return false
+}
+
+func (s *serverPackets) peerFor(id mux.SessionAddr) (netip.AddrPort, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.live(id) {
+		return netip.AddrPort{}, false
+	}
+	if peer, ok := s.byID[id]; ok {
+		return peer, true
+	}
+	// Reap lazily on admission. Existing traffic only needs two lookups.
+	for other := range s.byID {
+		s.live(other)
+	}
+	peer := s.next
+	if len(s.byID) >= MaxPeers || !peer.Addr().IsLoopback() {
+		return netip.AddrPort{}, false
+	}
+	s.byID[id], s.byPeer[peer] = peer, id
+	if peer.Port() == 65535 {
+		s.next = netip.AddrPortFrom(peer.Addr().Next(), 1)
+	} else {
+		s.next = netip.AddrPortFrom(peer.Addr(), peer.Port()+1)
+	}
+	return peer, true
+}
+
+func (s *serverPackets) ReadFrom(p []byte) (int, net.Addr, error) {
+	for {
+		n, addr, err := s.sessionPackets.ReadFrom(p)
+		if err != nil {
+			return 0, nil, err
+		}
+		// Returning an admission error would stop kcp.Listener permanently.
+		if id, ok := addr.(mux.SessionAddr); ok {
+			if peer, ok := s.peerFor(id); ok {
+				return n, net.UDPAddrFromAddrPort(peer), nil
+			}
+		}
+	}
+}
+
+func (s *serverPackets) WriteTo(p []byte, addr net.Addr) (int, error) {
+	a, ok := addr.(*net.UDPAddr)
+	if !ok || a == nil || a.Port < 1 || a.Port > 65535 || a.Zone != "" {
+		return 0, turnrelay.ErrPeer
+	}
+	peer := netip.AddrPortFrom(a.AddrPort().Addr().Unmap(), uint16(a.Port))
+	s.mu.Lock()
+	id, ok := s.byPeer[peer]
+	ok = ok && s.live(id)
+	s.mu.Unlock()
+	if !ok {
+		return 0, turnrelay.ErrPeer
+	}
+	return s.sessionPackets.WriteTo(p, id)
+}
+
+// One data byte keeps arbitrary payloads out of the mux control namespace.
+type framed struct{ net.PacketConn }
+
+// MaxPacket is the largest payload in bytes, including any mKCP headers.
+const MaxPacket = turnrelay.MaxPayload - 1
+
+func (c framed) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if len(p) == 0 || len(p) > MaxPacket {
+		return 0, mux.ErrDatagramSize
+	}
+	frame := make([]byte, len(p)+1)
+	copy(frame[1:], p)
+	if _, err := c.PacketConn.WriteTo(frame, addr); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (c framed) ReadFrom(p []byte) (int, net.Addr, error) {
+	var frame [turnrelay.MaxPayload + 1]byte
+	for {
+		n, addr, err := c.PacketConn.ReadFrom(frame[:])
+		if err != nil {
+			return 0, nil, err
+		}
+		if n > 1 && n <= turnrelay.MaxPayload && frame[0] == 0 {
+			return copy(p, frame[1:n]), addr, nil
+		}
+	}
+}

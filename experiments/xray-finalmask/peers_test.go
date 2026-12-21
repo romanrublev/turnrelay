@@ -1,4 +1,4 @@
-package finalmask_test
+package finalmask
 
 import (
 	"errors"
@@ -86,7 +86,7 @@ func TestPeerCapacityAndExpiry(t *testing.T) {
 	q := &queuedSessions{live: make(map[mux.SessionAddr]bool)}
 	s := newServerPackets(q, nil)
 	var first netip.AddrPort
-	for i := range maxPeers {
+	for i := range MaxPeers {
 		id := mux.SessionAddr{byte(i), byte(i >> 8)}
 		q.live[id] = true
 		peer, ok := s.peerFor(id)
@@ -105,7 +105,7 @@ func TestPeerCapacityAndExpiry(t *testing.T) {
 	}
 	delete(q.live, a)
 	fresh := readPeer(t, s, 0)
-	if fresh.AddrPort() == first || len(s.byPeer) != maxPeers || len(s.byID) != maxPeers {
+	if fresh.AddrPort() == first || len(s.byPeer) != MaxPeers || len(s.byID) != MaxPeers {
 		t.Fatal("new admission must reclaim space without reusing the expired address")
 	}
 	expired := net.UDPAddrFromAddrPort(s.byID[b])

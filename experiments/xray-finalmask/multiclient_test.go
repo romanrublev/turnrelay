@@ -1,4 +1,4 @@
-package finalmask_test
+package finalmask
 
 import (
 	"bytes"
@@ -19,31 +19,36 @@ import (
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
-func TestMKCPMultiClient(t *testing.T) {
+func clientCount(t *testing.T) int {
+	t.Helper()
 	n := 3
 	if raw, set := os.LookupEnv("FINALMASK_CLIENTS"); set {
 		var err error
 		n, err = strconv.Atoi(raw)
-		if err != nil || n < 1 || n > maxPeers {
-			t.Fatalf("FINALMASK_CLIENTS must be in [1,%d]", maxPeers)
+		if err != nil || n < 1 || n > MaxPeers {
+			t.Fatalf("FINALMASK_CLIENTS must be in [1,%d]", MaxPeers)
 		}
 	}
-	runMultiClient(t, loopback(t), n, false)
+	return n
+}
+
+func TestMKCPMultiClient(t *testing.T) {
+	runMultiClient(t, loopback(t), clientCount(t), false)
 }
 
 func TestMKCPMultiClientAuto(t *testing.T) {
-	runMultiClient(t, autoLoopback(t), 3, true)
+	runMultiClient(t, autoLoopback(t), clientCount(t), true)
 }
 
 // Xray's listener reads synchronously until the first error. Observe that
 // final read to know no packet can recreate a stream during teardown.
 type observedMask struct {
-	pairedMask
+	serverMask
 	stopped chan struct{}
 }
 
 func (m observedMask) WrapPacketConnServer(ctx context.Context, base net.PacketConn) (net.PacketConn, error) {
-	pc, err := m.pairedMask.WrapPacketConnServer(ctx, base)
+	pc, err := m.serverMask.WrapPacketConnServer(ctx, base)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +78,7 @@ func runMultiClient(t *testing.T, f *fixture, count int, restartTURN bool) {
 	t.Helper()
 	started := time.Now()
 	accepted := make(chan net.Conn, count)
-	mask := observedMask{pairedMask{f.client, f.server}, make(chan struct{})}
+	mask := observedMask{serverMask{f.server, f.config.Server}, make(chan struct{})}
 	settings := &internet.MemoryStreamConfig{
 		ProtocolSettings: kcp.NewConfig(),
 		FinalMask:        internet.NewFinalMask(nil, []internet.UDPMask{mask}, nil),
@@ -123,7 +128,7 @@ func runMultiClient(t *testing.T, f *fixture, count int, restartTURN bool) {
 		if i > 0 {
 			p.f = f.addClient(t)
 		}
-		cfg := &internet.MemoryStreamConfig{ProtocolSettings: kcp.NewConfig(), FinalMask: p.f.mask}
+		cfg := &internet.MemoryStreamConfig{ProtocolSettings: kcp.NewConfig(), FinalMask: p.f.clientMask}
 		begin := time.Now()
 		p.client, err = kcp.DialKCP(f.ctx, f.dest, cfg)
 		if err != nil {

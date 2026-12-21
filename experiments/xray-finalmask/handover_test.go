@@ -1,4 +1,4 @@
-package finalmask_test
+package finalmask
 
 import (
 	"bytes"
@@ -26,14 +26,14 @@ import (
 const fixtureTimeout = 15 * time.Second
 
 type fixture struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	mask   internet.FinalMask
-	dest   xnet.Destination
-	client *turnrelay.Dialer
-	turn   *turntest.Server
-	server *mux.Server
-	config turnrelay.Config
+	ctx                    context.Context
+	cancel                 context.CancelFunc
+	clientMask, serverMask internet.FinalMask
+	dest                   xnet.Destination
+	client                 *turnrelay.Dialer
+	turn                   *turntest.Server
+	server                 *mux.Server
+	config                 turnrelay.Config
 }
 
 func loopback(t *testing.T) *fixture {
@@ -56,14 +56,15 @@ func newLoopback(t *testing.T, automatic bool, timeout time.Duration) *fixture {
 		Mode: turnrelay.ModeSRTP, Password: password, Connections: 1,
 	}
 	if automatic {
-		config.DialContext = dialWithRecovery
+		config.DialContext = DialWithRecovery
 	}
 	// The old SRTP path can disappear without a close notification.
 	server := mux.NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 2 * time.Second})
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	f := &fixture{
 		ctx: ctx, cancel: cancel, server: server, turn: turn,
-		dest: xnet.DestinationFromAddr(exit.Addr()), config: config,
+		serverMask: Server(server, config.Server),
+		dest:       xnet.DestinationFromAddr(exit.Addr()), config: config,
 	}
 	var workers sync.WaitGroup
 	t.Cleanup(func() {
@@ -107,7 +108,7 @@ func (f *fixture) addClient(t *testing.T) *fixture {
 	}
 	next := *f
 	next.client = client
-	next.mask = internet.NewFinalMask(nil, []internet.UDPMask{pairedMask{client, f.server}}, nil)
+	next.clientMask = Client(client)
 	return &next
 }
 
@@ -118,10 +119,10 @@ func TestMKCPHandover(t *testing.T) {
 func verifyMKCPRecovery(t *testing.T, f *fixture, signal bool, cycles int) {
 	t.Helper()
 	config := kcp.NewConfig().(*kcp.Config)
-	if config.Mtu > maxPacket {
-		t.Fatalf("mKCP MTU %d exceeds %d", config.Mtu, maxPacket)
+	if config.Mtu > MaxPacket {
+		t.Fatalf("mKCP MTU %d exceeds %d", config.Mtu, MaxPacket)
 	}
-	settings := &internet.MemoryStreamConfig{ProtocolSettings: config, FinalMask: f.mask}
+	settings := &internet.MemoryStreamConfig{ProtocolSettings: config, FinalMask: f.serverMask}
 	accepted := make(chan net.Conn, 1)
 	listener, err := kcp.NewListener(f.ctx, f.dest.Address, f.dest.Port, settings, func(_ context.Context, conn stat.Connection) {
 		select {
@@ -134,7 +135,8 @@ func verifyMKCPRecovery(t *testing.T, f *fixture, signal bool, cycles int) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	client, err := kcp.DialKCP(f.ctx, f.dest, settings)
+	dial := &internet.MemoryStreamConfig{ProtocolSettings: config, FinalMask: f.clientMask}
+	client, err := kcp.DialKCP(f.ctx, f.dest, dial)
 	if err != nil {
 		t.Fatal(err)
 	}

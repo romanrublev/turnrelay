@@ -1,4 +1,4 @@
-package finalmask_test
+package finalmask
 
 import (
 	"bytes"
@@ -37,8 +37,8 @@ func trialFixture(t *testing.T, arm string) *fixture {
 			s := turntest.Start(t)
 			f.turn = s
 			cfg := &turn.Config{Servers: []*turn.Server{{Server: s.Addr(), Username: s.Username, Password: s.Password}}}
-			f.mask = internet.NewFinalMask(nil, []internet.UDPMask{cfg}, nil)
-			f.mask.OwnerCtx = ctx
+			f.clientMask = internet.NewFinalMask(nil, []internet.UDPMask{cfg}, nil)
+			f.clientMask.OwnerCtx = ctx
 		}
 		return f
 	default:
@@ -58,12 +58,10 @@ func TestTrial(t *testing.T) {
 	})
 	arm := os.Getenv("COMPARISON_ARM")
 	f := trialFixture(t, arm)
-	settings := &internet.MemoryStreamConfig{ProtocolSettings: kcp.NewConfig(), FinalMask: f.mask}
+	settings := &internet.MemoryStreamConfig{ProtocolSettings: kcp.NewConfig(), FinalMask: f.clientMask}
 	listen := *settings
-	if arm == "standard" {
-		// The PR's mask is client-only. The peer listens on ordinary UDP.
-		listen.FinalMask = internet.FinalMask{}
-	}
+	// Direct and standard TURN both use an ordinary UDP listener.
+	listen.FinalMask = f.serverMask
 	accepted := make(chan net.Conn, 1)
 	listener, err := kcp.NewListener(f.ctx, f.dest.Address, f.dest.Port, &listen, func(_ context.Context, conn stat.Connection) {
 		select {
