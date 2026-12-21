@@ -4,6 +4,8 @@ go 1.27.0
 
 require (
 	github.com/pion/dtls/v3 v3.1.16
+	github.com/pion/stun/v4 v4.0.1
+	github.com/pion/turn/v5 v5.1.4
 	github.com/romanrublev/turnrelay v1.0.1
 	github.com/xtls/xray-core v1.260327.1-0.20261221023941-900fb489636b
 )
@@ -18,9 +20,7 @@ require (
 	github.com/pion/rtcp v1.2.21 // indirect
 	github.com/pion/rtp v1.10.6 // indirect
 	github.com/pion/srtp/v3 v3.1.3 // indirect
-	github.com/pion/stun/v4 v4.0.1 // indirect
 	github.com/pion/transport/v5 v5.1.7 // indirect
-	github.com/pion/turn/v5 v5.1.4 // indirect
 	github.com/pires/go-proxyproto v0.16.0 // indirect
 	github.com/refraction-networking/utls v1.8.3-0.20261108164504-a13c59ffe98b // indirect
 	github.com/vishvananda/netlink v1.3.1 // indirect

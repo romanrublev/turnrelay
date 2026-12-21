@@ -66,7 +66,7 @@ func TestNodes(t *testing.T) {
 		return
 	}
 	mode, fault := os.Getenv("NODE_MODE"), os.Getenv("NODE_FAULT")
-	if mode != "legacy" && mode != "path" || fault != "none" && fault != "pause" && fault != "restart" {
+	if mode != "legacy" && mode != "path" || fault != "none" && fault != "pause" && fault != "restart" && fault != "keepalive" {
 		t.Fatal("invalid NODE_MODE or NODE_FAULT")
 	}
 	for i := 1; i <= n; i++ {
@@ -246,6 +246,7 @@ type nodeResult struct {
 	FaultElapsed float64   `json:"fault_elapsed_ms"`
 	Before       int       `json:"restarts_before"`
 	After        int       `json:"restarts_after"`
+	Timeout      bool      `json:"timeout,omitempty"`
 	Accepts      int       `json:"accepts"`
 	Verified     int       `json:"verified_bytes"`
 	Error        string    `json:"error,omitempty"`
@@ -359,6 +360,12 @@ func (l nodeLab) measure(t *testing.T, r *nodeResult) (err error) {
 	elapsed := time.Since(start)
 	r.FaultElapsed = elapsed.Seconds() * 1e3
 	if err != nil {
+		// In the keepalive control a timeout is a measurement. Preserve
+		// all other failures, including premature timeouts and bad echoes.
+		if r.Fault == "keepalive" && r.Mode == "legacy" && errors.Is(err, kcp.ErrIOTimeout) && elapsed >= nodeLimit {
+			r.Timeout = true
+			return nil
+		}
 		return fmt.Errorf("recovery marker after %s: %w", elapsed, err)
 	}
 	if elapsed > nodeLimit {
