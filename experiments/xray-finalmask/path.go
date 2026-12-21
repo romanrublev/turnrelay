@@ -105,23 +105,26 @@ func (c *pathConn) monitor(ctx context.Context, peer net.Addr, d pathDialer) {
 	pending := make(map[pathFrame]time.Time)
 	var last, retry time.Time
 	var restarts int
+	record := func(reply pathFrame, now time.Time) {
+		if sent, ok := pending[reply]; ok && now.Sub(sent) < pathFresh {
+			// Keep later requests in flight, even if the RTT spans
+			// several probe intervals. Never count the same reply twice.
+			for key, t := range pending {
+				if !t.After(sent) {
+					delete(pending, key)
+				}
+			}
+			last = now
+			// A fresh round trip ends this outage.
+			retry = time.Time{}
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case reply := <-c.replies:
-			if sent, ok := pending[reply]; ok && time.Since(sent) < pathFresh {
-				// Keep later requests in flight, even if the RTT spans
-				// several probe intervals. Never count the same reply twice.
-				for key, t := range pending {
-					if !t.After(sent) {
-						delete(pending, key)
-					}
-				}
-				last = time.Now()
-				// A fresh round trip ends this outage.
-				retry = time.Time{}
-			}
+			record(reply, time.Now())
 		case <-tick.C:
 			st := d.Stats()
 			now := time.Now()
@@ -134,6 +137,12 @@ func (c *pathConn) monitor(ctx context.Context, peer net.Addr, d pathDialer) {
 			}
 			if st.Active == 0 {
 				continue
+			}
+			// A reply may be queued when the tick wins the select or
+			// while Stats runs. Check that bounded snapshot before
+			// declaring silence, after invalidating old-path nonces.
+			for range len(c.replies) {
+				record(<-c.replies, now)
 			}
 			if last.IsZero() {
 				last = now
