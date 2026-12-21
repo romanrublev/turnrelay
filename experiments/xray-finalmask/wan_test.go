@@ -25,6 +25,7 @@ import (
 // Only SSH carries the test control protocol. The mKCP stream crosses
 // the client-facing UDP socket. The TURN peer never leaves this process's host.
 var (
+	wanIdentity = flag.String("wan-identity", "", "optional SSH identity file")
 	wanHost     = flag.String("wan-host", "", "SSH host for a dedicated UDP trial")
 	wanEndpoint = flag.String("wan-endpoint", "", "advertised IPv4:port")
 	wanBinary   = flag.String("wan-binary", "", "absolute path to the remote test binary")
@@ -93,9 +94,16 @@ type wanStart struct {
 }
 
 type wanReady struct {
-	Port uint16
-	Exit netip.AddrPort
-	Pin  []byte
+	Bound netip.AddrPort
+	Exit  netip.AddrPort
+	Pin   []byte
+}
+
+// Do not send a single UDP packet until the authenticated SSH peer
+// confirms the exact advertised endpoint. No server-side NAT in this lab.
+func (r wanReady) matches(target netip.AddrPort) bool {
+	return r.Bound.Port() != 0 && r.Bound.Addr() == target.Addr() &&
+		(r.Bound == target || target.Port() == 0 && target.Addr().IsLoopback())
 }
 
 func (r *relayNode) startWAN(t *testing.T, client netip.Addr, exit netip.AddrPort, password string) {
@@ -140,10 +148,13 @@ func wanSend(v any) error {
 	return err
 }
 
-func wanReceive(in *bufio.Scanner, v any) error {
+func wanReceive(t *testing.T, in *bufio.Scanner, v any) error {
 	for in.Scan() {
 		if body, ok := strings.CutPrefix(in.Text(), wanPrefix); ok {
 			return json.Unmarshal([]byte(body), v)
+		}
+		if testing.Verbose() {
+			t.Logf("trial server: %.512s", in.Text())
 		}
 	}
 	return errors.Join(io.ErrUnexpectedEOF, in.Err())
@@ -186,7 +197,7 @@ func TestWANServer(t *testing.T) {
 	r := &relayNode{addr: netip.AddrPortFrom(bind, cfg.Port).String()}
 	r.startWAN(t, client, l.exit, cfg.Password)
 	defer r.close(t)
-	if err := wanSend(wanReady{netip.MustParseAddrPort(r.addr).Port(), l.exit, pin}); err != nil {
+	if err := wanSend(wanReady{netip.MustParseAddrPort(r.addr), l.exit, pin}); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []string{"start", "fault", "preclose", "done"} {
@@ -244,7 +255,11 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 	if target.Port() != 0 {
 		label = "ssh-udp"
 		ssh := []string{"-4", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
-			"-oConnectTimeout=8", "-oClearAllForwardings=yes", "-oForwardAgent=no", "--", *wanHost, *wanBinary}
+			"-oConnectTimeout=8", "-oClearAllForwardings=yes", "-oForwardAgent=no"}
+		if *wanIdentity != "" {
+			ssh = append(ssh, "-i", *wanIdentity)
+		}
+		ssh = append(ssh, "--", *wanHost, *wanBinary)
 		cmd = exec.CommandContext(ctx, "ssh", append(ssh, args...)...)
 	}
 	cmd.Stderr = os.Stderr
@@ -273,14 +288,14 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 		t.Fatal(err)
 	}
 	var ready wanReady
-	if err := wanReceive(in, &ready); err != nil {
+	if err := wanReceive(t, in, &ready); err != nil {
 		t.Fatal("trial server startup:", err)
 	}
-	if !ready.Exit.Addr().IsLoopback() || ready.Exit.Port() == 0 || len(ready.Pin) != 32 || ready.Port == 0 || target.Port() != 0 && ready.Port != target.Port() {
+	if !ready.Exit.Addr().IsLoopback() || ready.Exit.Port() == 0 || len(ready.Pin) != 32 || !ready.matches(target) {
 		t.Fatal("unexpected trial endpoints")
 	}
 	client := turnrelay.Config{
-		TURNServer: netip.AddrPortFrom(target.Addr(), ready.Port).String(), TURNUsername: "trial", TURNPassword: cfg.Password,
+		TURNServer: ready.Bound.String(), TURNUsername: "trial", TURNPassword: cfg.Password,
 		Server: ready.Exit, ServerFingerprint: ready.Pin, Mode: turnrelay.ModeSRTP, Password: cfg.Mux, Connections: 1,
 	}
 	var sample wanSample
@@ -288,7 +303,7 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 		if err := out.Encode(step); err != nil {
 			return err
 		}
-		if err := wanReceive(in, &sample); err != nil {
+		if err := wanReceive(t, in, &sample); err != nil {
 			return fmt.Errorf("trial server failed at %s: %w", step, err)
 		}
 		if sample.Step != step || sample.Accepts != 1 {
@@ -318,6 +333,17 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 }
 
 func TestWANPeerScope(t *testing.T) {
+	bound := netip.MustParseAddrPort("192.0.2.1:3478")
+	ready := wanReady{Bound: bound}
+	if !ready.matches(bound) {
+		t.Fatal("matching endpoint rejected")
+	}
+	for _, wrong := range []string{"192.0.2.2:3478", "192.0.2.1:0", "192.0.2.1:3479", "127.0.0.1:0"} {
+		if ready.matches(netip.MustParseAddrPort(wrong)) {
+			t.Fatalf("unexpected match for %s", wrong)
+		}
+	}
+
 	a := netip.MustParseAddrPort("127.0.0.1:43210")
 	s := wanSocket{nil, a.Addr(), a.Port()}
 	if !s.accepts(net.UDPAddrFromAddrPort(a)) {
