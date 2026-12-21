@@ -1,9 +1,43 @@
 package mux
 
 import (
+	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestSuperviseInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		interval time.Duration
+		window   time.Duration
+		want     int32
+	}{
+		{"disabled", -time.Second, time.Minute, 0},
+		{"before default", 0, 5*time.Second - 1, 0},
+		{"after default", 0, 5*time.Second + 1, 1},
+		{"explicit", time.Second, 1500 * time.Millisecond, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := New(Options{Workers: 3, SuperviseInterval: tc.interval})
+				defer p.Close()
+				for range 3 {
+					p.health = append(p.health, &workerHealth{active: true, samples: 20})
+					p.evict = append(p.evict, make(chan struct{}, 1))
+				}
+				p.health[0].loss = 0.9 // a clear outlier on every pass
+				ctx, cancel := context.WithTimeout(t.Context(), tc.window)
+				defer cancel()
+				p.supervise(ctx)
+				if got := p.evictions.Load(); got != tc.want {
+					t.Fatalf("evictions = %d, want %d", got, tc.want)
+				}
+			})
+		})
+	}
+}
 
 func TestWorkerHealthRTTAndCleanLoss(t *testing.T) {
 	h := newWorkerHealth()
