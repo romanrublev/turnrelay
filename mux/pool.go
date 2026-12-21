@@ -55,8 +55,8 @@ type Options struct {
 	// zombie detection. Default 1s.
 	HealthProbeInterval time.Duration
 	// SuperviseInterval is how often the supervisor ranks worker health and
-	// may evict the single worst relay. Default 5s. Zero disables eviction
-	// only if negative; use a large value to effectively disable.
+	// may evict the single worst relay. Zero selects the 5s default.
+	// A negative value disables automatic eviction and periodic health logs.
 	SuperviseInterval time.Duration
 	ZombieAfter       time.Duration
 	StartPacing       time.Duration
@@ -200,6 +200,9 @@ func (p *Pool) Start(ctx context.Context) {
 // worker's run loop re-acquires from the credential pool, which cools the bad
 // relay and hands it a different one.
 func (p *Pool) supervise(ctx context.Context) {
+	if p.o.SuperviseInterval < 0 {
+		return
+	}
 	t := time.NewTicker(p.o.SuperviseInterval)
 	defer t.Stop()
 	var cfg evictConfig
