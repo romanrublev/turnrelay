@@ -1,6 +1,6 @@
 # Go API contract for TurnRelay Core v1
 
-**Unreleased candidate.** The source compatibility policy below covers
+The v1.0.0 source compatibility policy covers
 every public Go package in the root module. See [migration](migration.md)
 for 0.x changes and [protocol](protocol.md) for wire formats.
 
@@ -134,7 +134,7 @@ The host owns rotation and renewal. The root Dialer can reuse a cached
 credential for new leases until 7 h 30 min after `FetchedAt` (8 h TTL
 minus a 30 min margin), subject to failure handling. Supply the actual
 fetch time for cached results. A zero value defaults to callback completion.
-This cutoff does not terminate existing allocations. The candidate has no
+This cutoff does not terminate existing allocations. v1.0.0 has no
 per-result expiry field or proactive refresh guarantee. A handover can
 reuse cached credentials.
 

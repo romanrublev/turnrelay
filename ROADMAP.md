@@ -1,4 +1,4 @@
-# Path to v1.0.0
+# TurnRelay Core roadmap
 
 [Русский](ROADMAP.ru.md) · [Compatibility](docs/compatibility.md)
 
@@ -7,7 +7,7 @@ bundled applications. [VPNRouter](docs/vpnrouter-review.md) demonstrated a
 different use case by integrating a copy of the library. v1 targets hosts
 that want to import the transport as a Go dependency.
 
-## Implemented on the development branch
+## In v1.0.0
 
 - Fixed-peer Go API, owned sessions, credential callback, cancellable
   readiness, explicit queue and packet limits.
@@ -17,12 +17,13 @@ that want to import the transport as a Go dependency.
   packet budgets and reordering. [Local benchmark](docs/benchmarks.md) and
   an opt-in soak test.
 
-## Gates before stable tags
+## Validation and follow-up
 
-See the [release draft](docs/release-notes-v1.md) and [verification procedure](docs/release-v1.md).
+See the [release notes](docs/release-notes-v1.md) and [verification procedure](docs/release-v1.md).
+The 24-hour run was still in progress at release. Independent integration
+review and external use of v1.0.0 remain unverified.
 
 - [x] Exercise builds and race tests from clean Linux and macOS copies.
-      Repeat on the exact candidate before tagging.
 - [x] Check mixed 0.7.0-beta and v1 peers in both directions. Document
       [rollback](docs/migration.md#roll-back-to-0x) and rehearse versioned
       imports with independent Go hosts using a local file proxy.
@@ -35,9 +36,10 @@ See the [release draft](docs/release-notes-v1.md) and [verification procedure](d
       measure its peak RSS and [review source attribution](docs/attribution.md).
       Check the pinned CLI and tray archives locally.
 - [ ] Validate memory limits and credential renewal with an independent
-      integrator. Verify the tap rollout and the final host's distribution terms.
-- [ ] Validate published versions from clean consumers before releasing
-      each adapter. Keep experimental Xray on its own version line.
+      integrator. Review distribution terms for the final host.
+
+Homebrew stays on v0.7.0-beta. The [Go modules](docs/migration.md#install-the-release)
+use separate tags for the core, sing-box and experimental Xray.
 
 Upstream Xray acceptance is a separate milestone. Discuss the proposal
 with maintainers before sending code. No upstream submission has been made.

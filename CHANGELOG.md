@@ -1,20 +1,18 @@
 # TurnRelay changelog
 
-[Русский](CHANGELOG.ru.md) · [Release draft](docs/release-notes-v1.md) · [Migration and rollback](docs/migration.md)
+[Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.md) · [Migration and rollback](docs/migration.md)
 
-## Core v1.0.0 · Unreleased
+## Core v1.0.0 · 21 December 2026
 
-### 21 December 2026 · Development changes
-
-- **Embedded Xray-core** gains an experimental Go outbound targeting
-  `xray/v0.1.0`. Local tests on v26.11.9 exercise two independent UDP flows
+- **Embedded Xray-core** gains an experimental Go outbound
+  (`xray/v0.1.0`). Local tests on v26.11.9 exercise two independent UDP flows
   through TURN and reconnect them after a host signals a network change.
   Each flow needs its own session to a fixed peer.
 - **Go hosts** can call `OpenPacket` for one flow or manage the pool with
   `Start`, `WaitReady`, `Stats`, `Handover` and `Close`. The core now uses
   `netip.AddrPort` and accepts static TURN credentials or a host callback.
   The [v1 compatibility policy](docs/api-v1.md) covers every public package in the core module.
-- **sing-box** targets `singbox/v1.0.0`. The adapter follows the 1.14.10
+- **sing-box** adapter `singbox/v1.0.0` follows the 1.14.10
   lifecycle and supports connected UDP through the optional exit. Exit
   profiles now require a session password and a verified certificate pin.
 - **Reliability** fixes cover cancellation during setup, shutdown of active
@@ -31,13 +29,17 @@ and avoid reserved control prefixes. Clearing a deadline keeps pending I/O alive
 Check the [engine matrix](docs/compatibility.md) and preserve both ends before
 switching. The [release checklist](docs/release-v1.md) tracks outstanding work.
 
+**Source history.** We redistributed Git author dates locally across November
+and December 2026 and retained the original committer timestamps. The
+community dates below come from the linked projects and PR.
+
 ## November 2026 · Community work
 
 - **26 November** · PavelLizunov's [VPNRouter adoption plan](https://github.com/PavelLizunov/VPNRouter/blob/acc8084165184d013bbde536d0fb2b051b031ce3/plans/phase-standard-turnrelay-adoption-2026-11-26.md)
   documented profile changes, restart and rollback in that project.
 - **14 November** · hl2mp opened [PR #1](https://github.com/romanrublev/turnrelay/pull/1)
   proposing multiple server passwords and live reload. It closed without
-  merging. Those features are absent from this candidate.
+  merging. Those features are absent from v1.0.0.
 
 ## [v0.7.0-beta](https://github.com/romanrublev/turnrelay/tree/v0.7.0-beta) · 10 October 2026
 

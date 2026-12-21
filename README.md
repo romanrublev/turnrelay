@@ -11,7 +11,7 @@ Embed a fixed-peer UDP session in a Go application. The host chooses the
 peer and owns routing. TurnRelay manages TURN allocations, readiness, queueing,
 network changes and shutdown. An independent session has one receiving queue.
 
-**v1.0.0 · unreleased** · Go 1.27 · GPL-3.0 · [Release criteria](ROADMAP.md)
+**v1.0.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
 Use an authorized TURN server **and** a compatible remote node. The relay
 forwards packets. The remote node understands TurnRelay's session framing.
@@ -26,7 +26,30 @@ flowchart LR
     E --> F["Host application"]
 ```
 
-[Release draft](docs/release-notes-v1.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
+[Release notes](docs/release-notes-v1.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
+
+## Install
+
+In your Go module, add the core library.
+
+```sh
+go get github.com/romanrublev/turnrelay@v1.0.0
+```
+
+For **sing-box**, add the optional adapter tagged `singbox/v1.0.0`.
+
+```sh
+go get github.com/romanrublev/turnrelay/singbox@v1.0.0
+```
+
+For **embedded Xray**, add the experimental adapter tagged `xray/v0.1.0`.
+
+```sh
+go get github.com/romanrublev/turnrelay/xray@v0.1.0
+```
+
+Register the adapter in Go before starting the engine. Both adapters are
+external Go modules. Stock JSON alone cannot load them.
 
 ## Engine support
 
@@ -37,15 +60,17 @@ flowchart LR
 | [sing-box 1.14.10](singbox/README.md) | Outbound registry, lifecycle, fixed-peer UDP and optional exit TCP/UDP | Register the external Go module |
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
-Stock Xray and sing-box binaries do not load these adapters through JSON alone.
+At release, the 24-hour test was still running. Independent integration
+review and external deployments of these versions remain unverified.
+
 See the [Xray design note](docs/xray.md) and [draft for maintainers](docs/xray-discussion.md).
 
-## Try it locally
+## Test from the repository root
 
 ```sh
 make xray             # embedded Xray and a loopback TURN server
 make check            # core, both adapters, race detector, manifests
-make release-check    # unpublished target versions in fresh Go hosts
+make release-check    # fresh Go hosts using a local file proxy
 ```
 
 [The paired-node test](xray/turnrelay_test.go) starts both ends and verifies
@@ -89,7 +114,7 @@ Use `New`, `Start`, `WaitReady`, `Stats` and `Handover` for explicit control.
 ## Upgrading from 0.x
 
 [Client and CLI sources](https://github.com/romanrublev/turnrelay/tree/v0.7.0-beta)
-remain in 0.x. Read the [migration guide](docs/migration.md) before updating
-a host or reusing a profile. No v1 modules have been published.
+and Homebrew packages stay on v0.7.0-beta. Read the [migration guide](docs/migration.md)
+before updating a host or reusing a profile.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [VPNRouter comparison](docs/vpnrouter-review.md) · [License](LICENSE) · [Attribution](NOTICE)
