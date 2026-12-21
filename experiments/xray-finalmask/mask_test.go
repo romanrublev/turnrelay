@@ -5,7 +5,8 @@ import (
 	"context"
 	"errors"
 	"net"
-	"sync/atomic"
+	"net/netip"
+	"sync"
 	"testing"
 
 	"github.com/romanrublev/turnrelay"
@@ -43,7 +44,11 @@ func (m pairedMask) WrapPacketConnServer(ctx context.Context, base net.PacketCon
 	if base != nil {
 		return nil, errors.New("expected HandleListen to skip the base listener")
 	}
-	return framed{&serverPackets{PacketConn: m.server.PacketConn(), local: m.client.ServerAddr()}}, nil
+	pc, ok := m.server.PacketConn().(sessionPackets)
+	if !ok {
+		return nil, errors.New("mux packet connection lacks HasSession")
+	}
+	return framed{newServerPackets(pc, m.client.ServerAddr())}, nil
 }
 
 type clientPackets struct {
@@ -60,38 +65,102 @@ func (c clientPackets) WriteTo(p []byte, addr net.Addr) (int, error) {
 	return c.PacketConn.WriteTo(p, c.peer)
 }
 
-type serverPackets struct {
+type sessionPackets interface {
 	net.PacketConn
-	local   *net.UDPAddr
-	session atomic.Pointer[mux.SessionAddr]
+	HasSession(net.Addr) bool
+}
+
+// kcp.Listener needs UDP addresses even though the mux uses SessionAddr.
+// Only metadata crosses this bridge. No socket binds to these addresses.
+const maxPeers = 256
+
+type serverPackets struct {
+	sessionPackets
+	local *net.UDPAddr
+
+	mu     sync.Mutex
+	byID   map[mux.SessionAddr]netip.AddrPort
+	byPeer map[netip.AddrPort]mux.SessionAddr
+	next   netip.AddrPort
+}
+
+func newServerPackets(pc sessionPackets, local *net.UDPAddr) *serverPackets {
+	return &serverPackets{
+		sessionPackets: pc, local: local,
+		byID:   make(map[mux.SessionAddr]netip.AddrPort),
+		byPeer: make(map[netip.AddrPort]mux.SessionAddr),
+		next:   netip.MustParseAddrPort("127.0.0.1:1"),
+	}
 }
 
 func (s *serverPackets) LocalAddr() net.Addr { return s.local }
 
+// Called with mu held. HasSession includes the mux's grace period during
+// handover. Never recycle an expired address: mKCP may still write to it.
+func (s *serverPackets) live(id mux.SessionAddr) bool {
+	if s.HasSession(id) {
+		return true
+	}
+	delete(s.byPeer, s.byID[id])
+	delete(s.byID, id)
+	return false
+}
+
+func (s *serverPackets) peerFor(id mux.SessionAddr) (netip.AddrPort, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.live(id) {
+		return netip.AddrPort{}, false
+	}
+	if peer, ok := s.byID[id]; ok {
+		return peer, true
+	}
+	// Reap lazily on admission. Existing traffic only needs two lookups.
+	for other := range s.byID {
+		s.live(other)
+	}
+	peer := s.next
+	if len(s.byID) >= maxPeers || !peer.Addr().IsLoopback() {
+		return netip.AddrPort{}, false
+	}
+	s.byID[id], s.byPeer[peer] = peer, id
+	if peer.Port() == 65535 {
+		s.next = netip.AddrPortFrom(peer.Addr().Next(), 1)
+	} else {
+		s.next = netip.AddrPortFrom(peer.Addr(), peer.Port()+1)
+	}
+	return peer, true
+}
+
 func (s *serverPackets) ReadFrom(p []byte) (int, net.Addr, error) {
 	for {
-		n, addr, err := s.PacketConn.ReadFrom(p)
+		n, addr, err := s.sessionPackets.ReadFrom(p)
 		if err != nil {
 			return 0, nil, err
 		}
-		// kcp.Listener calls DestinationFromAddr, which panics on SessionAddr.
-		// Bind one synthetic loopback address to the first authenticated identity.
-		// A replacement allocation must keep that identity.
-		id := addr.(mux.SessionAddr)
-		if !s.session.CompareAndSwap(nil, &id) && *s.session.Load() != id {
-			continue
+		// Returning an admission error would stop kcp.Listener permanently.
+		if id, ok := addr.(mux.SessionAddr); ok {
+			if peer, ok := s.peerFor(id); ok {
+				return n, net.UDPAddrFromAddrPort(peer), nil
+			}
 		}
-		return n, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, nil
 	}
 }
 
 func (s *serverPackets) WriteTo(p []byte, addr net.Addr) (int, error) {
-	id := s.session.Load()
 	a, ok := addr.(*net.UDPAddr)
-	if id == nil || !ok || a == nil || a.Port != 1 || !a.IP.Equal(net.IPv4(127, 0, 0, 1)) || a.Zone != "" {
+	if !ok || a == nil || a.Port < 1 || a.Port > 65535 || a.Zone != "" {
 		return 0, turnrelay.ErrPeer
 	}
-	return s.PacketConn.WriteTo(p, *id)
+	peer := netip.AddrPortFrom(a.AddrPort().Addr().Unmap(), uint16(a.Port))
+	s.mu.Lock()
+	id, ok := s.byPeer[peer]
+	ok = ok && s.live(id)
+	s.mu.Unlock()
+	if !ok {
+		return 0, turnrelay.ErrPeer
+	}
+	return s.sessionPackets.WriteTo(p, id)
 }
 
 // One data byte keeps arbitrary payloads out of the mux control namespace.
@@ -175,35 +244,6 @@ func TestFinalMaskDatagrams(t *testing.T) {
 		}
 		if _, err := server.WriteTo(p, peer); !errors.Is(err, mux.ErrDatagramSize) {
 			t.Fatalf("server write of %d bytes: %v", len(p), err)
-		}
-	}
-}
-
-// Feed an interloper between two packets from the same session. A read
-// error here would stop Xray's kcp.Listener permanently.
-type queuedSessions struct {
-	net.PacketConn
-	ids []mux.SessionAddr
-}
-
-func (q *queuedSessions) ReadFrom(p []byte) (int, net.Addr, error) {
-	if len(q.ids) == 0 {
-		return 0, nil, net.ErrClosed
-	}
-	id := q.ids[0]
-	p[0] = byte(len(q.ids))
-	q.ids = q.ids[1:]
-	return 1, id, nil
-}
-
-func TestSessionIsolation(t *testing.T) {
-	q := &queuedSessions{ids: []mux.SessionAddr{{1}, {2}, {1}}}
-	server := &serverPackets{PacketConn: q}
-	var buf [1]byte
-	for _, want := range []byte{3, 1} {
-		n, addr, err := server.ReadFrom(buf[:])
-		if err != nil || n != 1 || buf[0] != want || addr.String() != "127.0.0.1:1" {
-			t.Fatalf("want packet %d from paired session, got %v from %v, error %v", want, buf, addr, err)
 		}
 	}
 }
