@@ -101,7 +101,7 @@ packets and test reconnect before resuming traffic. See the [migration guide](mi
 ## Evidence and limits
 
 On 21 December 2026, [local measurements](benchmarks.md) on an Apple M4
-showed 13,981 allocated bytes per 1200-byte round trip at `dde16a4` versus
+showed 13,981 allocated bytes per 1200-byte round trip at `6d4d64a` versus
 21,613 at v0.7.0-beta. This measures allocations across one process on
 loopback. WAN throughput and peak memory in a deployed host remain unverified.
 

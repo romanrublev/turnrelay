@@ -12,9 +12,9 @@ the same harness with their address types and a `testing.TB` fixture.
 | Revision | Mean µs/op | p50 µs | p95 µs | p99 µs | Allocated B/op | Allocations/op |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | v0.7.0-beta | 97.38 | 96.71 | 108.5 | 162.3 | 21,613 | 57 |
-| 185b2cd, updated 0.x | 95.35 | 94.21 | 105.4 | 146.9 | 21,603 | 57 |
-| 1a7ffa6, updated libraries | 94.18 | 92.92 | 104.0 | 136.0 | 21,664 | 63 |
-| dde16a4, reusable buffers | 96.87 | 96.04 | 105.7 | 129.5 | 13,981 | 57 |
+| b85e442, updated 0.x | 95.35 | 94.21 | 105.4 | 146.9 | 21,603 | 57 |
+| 46a0bce, updated libraries | 94.18 | 92.92 | 104.0 | 136.0 | 21,664 | 63 |
+| 6d4d64a, reusable buffers | 96.87 | 96.04 | 105.7 | 129.5 | 13,981 | 57 |
 
 ```text
 Allocated bytes per round trip     0         10k       20k
@@ -76,7 +76,7 @@ allocations and fills a stalled single-worker queue. Each queue entry in
 this test carries 1400 bytes. The 256 queued payloads alone represent
 358,400 bytes before slice, pool and protocol overhead.
 
-On 2026-12-21 at `82c59d5`, Go 1.27.2 on macOS arm64, a test binary built
+On 2026-12-21 at `f2c6096`, Go 1.27.2 on macOS arm64, a test binary built
 without the race detector gave these process-wide high-water marks.
 Each cell covers three fresh processes. Use the maximum resident set size
 from macOS `/usr/bin/time -l` in bytes, divided by 1,048,576.
