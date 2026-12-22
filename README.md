@@ -105,7 +105,7 @@ The separate [FinalMask + mKCP experiment](experiments/xray-finalmask/README.md)
 preserved one stream across a [WAN relay restart](experiments/xray-finalmask/WAN.md)
 on a VPN route. The result covers one trial with a cooperating exit.
 
-See the [Xray design note](docs/xray.md) and [draft for maintainers](docs/xray-discussion.md).
+See the [Xray design note](docs/xray.md) and [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718).
 
 ## Test from the repository root
 

@@ -111,7 +111,7 @@ flowchart LR
 поток сохранился после [перезапуска TURN через WAN](experiments/xray-finalmask/WAN.md).
 Это один прогон через VPN с совместимым выходным узлом.
 
-[Как устроена интеграция с Xray](docs/xray.md) · [Проект обсуждения с XTLS](docs/xray-discussion.md)
+[Как устроена интеграция с Xray](docs/xray.md) · [Обсуждение Xray №7718](https://github.com/XTLS/Xray-core/discussions/7718)
 
 ## Проверки из корня репозитория
 

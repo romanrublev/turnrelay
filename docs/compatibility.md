@@ -22,7 +22,7 @@ returns without waiting for reconnection. Verify a fresh application reply.
 | [Mihomo v1.19.35](../test/compat/check.sh) | `make mihomo` links the core and exit packages alongside Mihomo's outbound package. | Build check only. No outbound or traffic test. |
 
 See the [Xray design](xray.md) for the public registration interface, allocation
-budget and the [draft maintainer discussion](xray-discussion.md). Upstream
+budget and the [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718). Upstream
 acceptance is independent of the core release.
 
 ## Standalone Xray modules

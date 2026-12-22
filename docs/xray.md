@@ -74,15 +74,15 @@ sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
 - The released outbound supports fixed-peer UDP only. It has no TCP or
   FinalMask support. Neither loopback exercise measures WAN recovery.
 
-## Maintainer handoff
+## Xray integration discussion
 
-The [local discussion draft](xray-discussion.md) asks whether an
+The [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718) asks whether an
 external UDP mask may supply a stable logical peer address to mKCP.
 We propose keeping the implementation and tests in TurnRelay. On
 2026-12-21 [#7532](https://github.com/XTLS/Xray-core/pull/7532) was open at
 `08c59e75ed22`. Its [author's update](https://github.com/XTLS/Xray-core/pull/7532#issuecomment-7795352915)
 describes the move to the owner context and server-specific credentials.
-Recheck its status before posting. The [loopback comparison](../experiments/xray-finalmask/RESULTS.md)
+The [loopback comparison](../experiments/xray-finalmask/RESULTS.md)
 uses this exact PR revision for every arm, including direct mKCP. The
 standard mask is client-only. The paired mask requires a cooperating exit.
 
@@ -94,7 +94,15 @@ standard mask is client-only. The paired mask requires a cooperating exit.
 | Allocation budget | One per outbound in the proposal | Normally flows × workers, plus transient reconnects |
 | Reuse | Reuse the upstream path when ordinary TURN suffices | Remain external if existing registration covers the use case |
 
-### Reproduction packet
+### Reproduce the peer address change
+
+The [standalone test](../experiments/xray-finalmask/testdata/peer-contract/README.md)
+exercises mKCP with an in-memory UDP mask and no TURN server. It checks
+whether the original stream survives a change of route. The implementation
+remains external to Xray-core. See the [upstream contribution rules](https://github.com/XTLS/Xray-core/blob/main/CONTRIBUTING.md)
+before proposing an upstream change.
+
+### Reproduce the integration
 
 Use a clean checkout with Go 1.27 and a C compiler. No external relay or
 credentials are necessary. Dependencies must be cached or downloadable.
