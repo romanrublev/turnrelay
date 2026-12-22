@@ -2,7 +2,10 @@
 package relay
 
 import (
+	"cmp"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +13,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pion/logging"
@@ -18,16 +22,33 @@ import (
 	"github.com/pion/turn/v5"
 )
 
+// Transport selects the client-to-TURN leg. The relayed socket stays UDP.
+type Transport string
+
+const (
+	TransportUDP Transport = "udp"
+	TransportTCP Transport = "tcp"
+	TransportTLS Transport = "tls"
+)
+
+// TLSOptions customizes certificate verification for TransportTLS.
+type TLSOptions struct {
+	ServerName string         // defaults to the original host in Options.Server
+	RootCAs    *x509.CertPool // nil uses system roots
+}
+
 type Options struct {
 	Server     string // host:port of the TURN relay
 	Username   string
 	Password   string
-	UDP        bool // true: UDP transport (default and recommended); false: TCP
-	PeerIsIPv6 bool // request an IPv6 relayed address
+	UDP        bool // legacy selection when Transport is empty: true for UDP, false for TCP
+	Transport  Transport
+	TLS        *TLSOptions // optional, only valid with TransportTLS
+	PeerIsIPv6 bool        // request an IPv6 relayed address
 	Logger     logging.LoggerFactory
 	// DialContext opens the socket towards the relay. nil uses the net
 	// package directly. It is called once per allocation with network "udp"
-	// (or "tcp" when UDP is false) and the resolved relay host:port; a UDP
+	// (or "tcp" for TCP and TLS) and the resolved relay host:port; a UDP
 	// conn must be connected to that address, since it is driven as a
 	// PacketConn whose every write goes to the relay. Socket buffers are
 	// enlarged only when the returned conn is a *net.UDPConn. This is the
@@ -40,6 +61,15 @@ type Allocation struct {
 	relayed net.PacketConn
 	base    io.Closer
 }
+
+// A wrapper may close the relayed socket before its owner closes the
+// allocation. Give both paths the same bounded stream shutdown.
+type streamRelay struct {
+	net.PacketConn
+	close func() error
+}
+
+func (r *streamRelay) Close() error { return r.close() }
 
 // connectedUDP makes a connected UDP socket usable as net.PacketConn.
 type connectedUDP struct{ *net.UDPConn }
@@ -98,12 +128,8 @@ func setBuffers(c *net.UDPConn) {
 	_ = c.SetWriteBuffer(640 * 1024)
 }
 
-func resolve(ctx context.Context, server string) (*net.UDPAddr, error) {
+func resolve(ctx context.Context, host, port string) (*net.UDPAddr, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	host, port, err := net.SplitHostPort(server)
-	if err != nil {
 		return nil, err
 	}
 	n, err := strconv.ParseUint(port, 10, 16)
@@ -131,13 +157,47 @@ func resolve(ctx context.Context, server string) (*net.UDPAddr, error) {
 	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, uint16(n))), nil
 }
 
+func (o Options) transportConfig(host string) (Transport, *tls.Config, error) {
+	transport := o.Transport
+	if transport == "" {
+		transport = TransportTCP
+		if o.UDP {
+			transport = TransportUDP
+		}
+	}
+	var tlsConfig *tls.Config
+	switch transport {
+	case TransportUDP, TransportTCP:
+		if o.TLS != nil {
+			return "", nil, errors.New("relay: TLS options require TLS transport")
+		}
+	case TransportTLS:
+		var opts TLSOptions
+		if o.TLS != nil {
+			opts = *o.TLS
+		}
+		tlsConfig = &tls.Config{ServerName: cmp.Or(opts.ServerName, host), RootCAs: opts.RootCAs}
+	default:
+		return "", nil, fmt.Errorf("relay: unknown transport %q", transport)
+	}
+	return transport, tlsConfig, nil
+}
+
 func Allocate(ctx context.Context, o Options) (*Allocation, error) {
+	host, port, err := net.SplitHostPort(o.Server)
+	if err != nil {
+		return nil, fmt.Errorf("relay: resolve %s: %w", o.Server, err)
+	}
+	transport, tlsConfig, err := o.transportConfig(host)
+	if err != nil {
+		return nil, err
+	}
 	if o.Logger == nil {
 		f := logging.NewDefaultLoggerFactory()
 		f.DefaultLogLevel = logging.LogLevelWarn
 		o.Logger = f
 	}
-	raddr, err := resolve(ctx, o.Server)
+	raddr, err := resolve(ctx, host, port)
 	if err != nil {
 		return nil, fmt.Errorf("relay: resolve %s: %w", o.Server, err)
 	}
@@ -145,7 +205,7 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 		turnConn net.PacketConn
 		base     io.Closer
 	)
-	if o.UDP {
+	if transport == TransportUDP {
 		turnConn, base, err = dialUDP(ctx, o, raddr)
 		if err != nil {
 			return nil, fmt.Errorf("relay: dial udp: %w", err)
@@ -155,7 +215,16 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 		if err != nil {
 			return nil, fmt.Errorf("relay: dial tcp: %w", err)
 		}
-		turnConn, base = turn.NewSTUNConn(c), c
+		base = c
+		if tlsConfig != nil {
+			secure := tls.Client(c, tlsConfig)
+			if err := secure.HandshakeContext(ctx); err != nil {
+				_ = c.Close()
+				return nil, fmt.Errorf("relay: TLS handshake: %w", err)
+			}
+			c = secure
+		}
+		turnConn = turn.NewSTUNConn(c)
 	}
 	family := turn.RequestedAddressFamilyIPv4
 	if o.PeerIsIPv6 {
@@ -180,13 +249,37 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 		_ = base.Close()
 		return nil, fmt.Errorf("relay: listen: %w", err)
 	}
+	// Pion waits for responses with ctx but a blocking WriteTo needs a
+	// socket close. Detach cancellation before handing off the allocation.
+	closeSocket := sync.OnceFunc(func() { _ = base.Close() })
+	stop := context.AfterFunc(ctx, closeSocket)
 	relayed, err := client.AllocateWithContext(ctx)
+	stop()
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	if err != nil {
+		closeSocket()
+		if relayed != nil {
+			_ = relayed.Close()
+		}
 		client.Close()
-		_ = base.Close()
 		return nil, fmt.Errorf("relay: allocate: %w", err)
 	}
-	return &Allocation{client: client, relayed: relayed, base: base}, nil
+	if transport == TransportUDP {
+		return &Allocation{client: client, relayed: relayed, base: base}, nil
+	}
+	closeStream := sync.OnceValue(func() error {
+		// Pion writes a final TURN Refresh and TLS sends close_notify.
+		// Give both a chance, then interrupt even a blocked stream write.
+		timer := time.AfterFunc(250*time.Millisecond, closeSocket)
+		defer timer.Stop()
+		err := relayed.Close()
+		client.Close()
+		_ = turnConn.Close()
+		return err
+	})
+	return &Allocation{client: client, relayed: &streamRelay{relayed, closeStream}}, nil
 }
 
 func (a *Allocation) Relayed() net.PacketConn { return a.relayed }
@@ -194,8 +287,10 @@ func (a *Allocation) RelayedAddr() net.Addr   { return a.relayed.LocalAddr() }
 
 func (a *Allocation) Close() error {
 	err := a.relayed.Close()
-	a.client.Close()
-	_ = a.base.Close()
+	if a.base != nil { // streamRelay owns the stream and client itself
+		a.client.Close()
+		_ = a.base.Close()
+	}
 	return err
 }
 
