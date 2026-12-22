@@ -43,21 +43,24 @@ func loopback(t *testing.T) *fixture {
 
 func newLoopback(t *testing.T, automatic bool, timeout time.Duration) *fixture {
 	t.Helper()
-	turn := turntest.Start(t)
+	var config turnrelay.Config
+	if automatic {
+		config.DialContext = DialWithRecovery
+	}
+	return loopbackWithTURN(t, turntest.Start(t), config, timeout)
+}
+
+func loopbackWithTURN(t *testing.T, turn *turntest.Server, config turnrelay.Config, timeout time.Duration) *fixture {
+	t.Helper()
 	cert, err := selfsign.GenerateSelfSigned()
 	if err != nil {
 		t.Fatal(err)
 	}
 	exit := obfstest.ListenSRTPCert(t, &cert)
 	const password = "loopback-only"
-	config := turnrelay.Config{
-		TURNServer: turn.Addr(), TURNUsername: turn.Username, TURNPassword: turn.Password,
-		Server: exit.Addr().AddrPort(), ServerFingerprint: obfs.CertFingerprint(cert),
-		Mode: turnrelay.ModeSRTP, Password: password, Connections: 1,
-	}
-	if automatic {
-		config.DialContext = DialWithRecovery
-	}
+	config.TURNServer, config.TURNUsername, config.TURNPassword = turn.Addr(), turn.Username, turn.Password
+	config.Server, config.ServerFingerprint = exit.Addr().AddrPort(), obfs.CertFingerprint(cert)
+	config.Mode, config.Password, config.Connections = turnrelay.ModeSRTP, password, 1
 	// The old SRTP path can disappear without a close notification.
 	server, mask, err := NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 2 * time.Second}, config.Server)
 	if err != nil {
@@ -119,7 +122,13 @@ func TestMKCPHandover(t *testing.T) {
 	verifyMKCPRecovery(t, loopback(t), true, 1)
 }
 
-func verifyMKCPRecovery(t *testing.T, f *fixture, signal bool, cycles int) {
+type mkcpPair struct {
+	client, server net.Conn
+	listener       *kcp.Listener
+	accepted       <-chan net.Conn
+}
+
+func withMKCP(t *testing.T, f *fixture, run func(mkcpPair)) {
 	t.Helper()
 	config := kcp.NewConfig().(*kcp.Config)
 	if config.Mtu > MaxPacket {
@@ -164,49 +173,70 @@ func verifyMKCPRecovery(t *testing.T, f *fixture, signal bool, cycles int) {
 		t.Fatal(err)
 	}
 	checkBytes(t, server, []byte("open"))
-	exchange(t, client, server)
-	for cycle := 1; cycle <= cycles; cycle++ {
-		// Keep every restart bounded even when the fixture spans multiple cycles.
-		until := time.Now().Add(fixtureTimeout)
-		if until.After(deadline) {
-			until = deadline
-		}
-		for _, conn := range []net.Conn{client, server} {
-			if err := conn.SetDeadline(until); err != nil {
-				t.Fatal(err)
-			}
-		}
-		before := f.client.Stats().Restarts
-		start := time.Now()
-		f.turn.Restart(t)
-		if n := f.turn.Allocations(); n != 0 {
-			t.Fatalf("after TURN restart: got %d allocations, want 0", n)
-		}
-		if signal {
-			f.client.Handover("loopback TURN restart")
-		}
-		// Submit data on the original endpoints without waiting for readiness.
-		exchange(t, client, server)
-		if n := f.turn.Allocations(); n != 1 || f.client.Stats().Restarts != before+1 {
-			t.Fatalf("expected one replacement TURN allocation, got %d (%+v)", n, f.client.Stats())
-		}
-		if listener.ActiveConnections() != 1 || len(accepted) != 0 {
-			t.Fatalf("expected the original mKCP stream only, got %d active", listener.ActiveConnections())
-		}
-		t.Logf("restart %d/%d: verified 32 KiB each way in %s, allocations 1 -> 0 -> 1, one mKCP stream", cycle, cycles, time.Since(start))
-	}
+	run(mkcpPair{client, server, listener, accepted})
 }
 
-func exchange(t *testing.T, client, server net.Conn) {
+func verifyMKCPRecovery(t *testing.T, f *fixture, signal bool, cycles int) {
 	t.Helper()
-	for _, pair := range [][2]net.Conn{{client, server}, {server, client}} {
-		p := make([]byte, 32*1024)
-		rand.Read(p)
-		if n, err := pair[0].Write(p); err != nil || n != len(p) {
+	withMKCP(t, f, func(pair mkcpPair) {
+		pair.exchange(t, 32<<10)
+		for cycle := 1; cycle <= cycles; cycle++ {
+			elapsed := pair.restart(t, f, f.turn, f.turn, signal)
+			t.Logf("restart %d/%d: verified 32 KiB each way in %s, allocations 1 -> 0 -> 1, one mKCP stream", cycle, cycles, elapsed)
+		}
+	})
+}
+
+func (p mkcpPair) restart(t *testing.T, f *fixture, old, next *turntest.Server, signal bool) time.Duration {
+	t.Helper()
+	// Keep every restart bounded even when the fixture spans multiple cycles.
+	deadline, _ := f.ctx.Deadline()
+	until := time.Now().Add(fixtureTimeout)
+	if until.After(deadline) {
+		until = deadline
+	}
+	for _, conn := range []net.Conn{p.client, p.server} {
+		if err := conn.SetDeadline(until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := f.client.Stats().Restarts
+	start := time.Now()
+	old.Restart(t)
+	if n := old.Allocations(); n != 0 {
+		t.Fatalf("after TURN restart: got %d allocations, want 0", n)
+	}
+	if signal {
+		f.client.Handover("loopback TURN restart")
+	}
+	// Submit data on the original endpoints without waiting for readiness.
+	p.exchange(t, 32<<10)
+	elapsed := time.Since(start)
+	if n := next.Allocations(); n != 1 || f.client.Stats().Restarts != before+1 {
+		t.Fatalf("expected one replacement TURN allocation, got %d (%+v)", n, f.client.Stats())
+	}
+	if p.listener.ActiveConnections() != 1 || len(p.accepted) != 0 {
+		t.Fatalf("expected the original mKCP stream only, got %d active", p.listener.ActiveConnections())
+	}
+	return elapsed
+}
+
+func (p mkcpPair) exchange(t *testing.T, size int) time.Duration {
+	t.Helper()
+	up, down := make([]byte, size), make([]byte, size)
+	rand.Read(up)
+	rand.Read(down)
+	start := time.Now()
+	send := func(src, dst net.Conn, data []byte) {
+		t.Helper()
+		if n, err := src.Write(data); err != nil || n != size {
 			t.Fatalf("mKCP write: %d bytes, %v", n, err)
 		}
-		checkBytes(t, pair[1], p)
+		checkBytes(t, dst, data)
 	}
+	send(p.client, p.server, up)
+	send(p.server, p.client, down)
+	return time.Since(start)
 }
 
 func checkBytes(t *testing.T, r io.Reader, want []byte) {

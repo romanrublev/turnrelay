@@ -67,13 +67,15 @@ notices:
 	@set -e; os=$$(go env GOOS); arch=$$(go env GOARCH); \
 	python3 test/compat/inventory.py --bundle "dist/notices/$$os-$$arch.zip"
 
-.PHONY: xray-paired xray-finalmask xray-compare xray-nodes check-xray-examples
+.PHONY: xray-paired xray-finalmask xray-compare xray-transports xray-nodes check-xray-examples
 xray-paired:
 	cd examples/xray-paired && GOWORK=off go run -mod=readonly .
 xray-finalmask:
 	cd experiments/xray-finalmask && GOWORK=off go test -mod=readonly -race -v -count=1 -timeout=90s ./...
 xray-compare:
 	@sh experiments/xray-finalmask/compare.sh
+xray-transports:
+	@sh experiments/xray-finalmask/transports.sh
 xray-nodes:
 	@python3 experiments/xray-finalmask/nodes.py
 check-xray-examples:
