@@ -18,6 +18,11 @@ import (
 )
 
 func echoVPS(t *testing.T) *obfstest.Server {
+	return echoVPSWithHello(t, nil)
+}
+
+func echoVPSWithHello(t *testing.T, onFirstHello func([16]byte)) *obfstest.Server {
+	t.Helper()
 	srv := obfstest.ListenSRTP(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -29,13 +34,18 @@ func echoVPS(t *testing.T) *obfstest.Server {
 			}
 			go func() {
 				defer c.Close()
+				hello := onFirstHello
 				buf := make([]byte, 2048)
 				for {
 					n, err := c.Read(buf)
 					if err != nil {
 						return
 					}
-					if _, ok := mux.ParseHello(buf[:n]); ok {
+					if session, ok := mux.ParseHello(buf[:n]); ok {
+						if hello != nil {
+							hello(session)
+							hello = nil
+						}
 						continue
 					}
 					if _, err := c.Write(buf[:n]); err != nil {

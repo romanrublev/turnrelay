@@ -3,6 +3,8 @@ package mux
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"time"
 
 	"github.com/romanrublev/turnrelay/credpool"
@@ -72,8 +74,7 @@ func (w *worker) server(lease *credpool.Lease) string {
 	return lease.Cred.Relay(lease.Index)
 }
 
-// The attempt deadline ends at allocation. The worker context continues
-// to govern the exit handshake, keepalives and application traffic.
+// End the allocation deadline before waiting for a handshake slot.
 func (w *worker) allocate(ctx context.Context, route TURNRoute) (*credpool.Lease, *relay.Allocation, error) {
 	p := w.pool
 	if timeout := p.o.TURNPlan.timeout; timeout > 0 {
@@ -97,4 +98,31 @@ func (w *worker) allocate(ctx context.Context, route TURNRoute) (*credpool.Lease
 		return nil, nil, err
 	}
 	return lease, alloc, nil
+}
+
+// Start a separate budget once the worker owns a handshake slot. Canceling
+// DTLS alone cannot interrupt a TURN CreatePermission blocked in TCP Write.
+func (w *worker) handshake(ctx context.Context, underlay net.PacketConn, transport relay.Transport) (net.Conn, error) {
+	o := &w.pool.o
+	if transport == relay.TransportUDP {
+		return o.Wrapper.Client(ctx, underlay, o.Peer)
+	}
+	timeout := o.TURNPlan.timeout
+	if timeout == 0 {
+		timeout = 20 * time.Second // match the default obfs handshake timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { _ = underlay.Close() })
+	conn, err := o.Wrapper.Client(ctx, underlay, o.Peer)
+	stop() // detach before canceling a successful handshake's context
+	if ctx.Err() != nil {
+		// If success raced expiry, retire the stream before the DTLS alert.
+		_ = underlay.Close()
+		if conn != nil {
+			_ = conn.Close()
+		}
+		return nil, fmt.Errorf("mux: exit handshake: %w", ctx.Err())
+	}
+	return conn, err
 }

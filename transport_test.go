@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/stun/v4"
+
 	tr "github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/provider"
 	"github.com/romanrublev/turnrelay/relay/turntest"
@@ -100,8 +102,15 @@ func TestTransportHandover(t *testing.T) {
 	tls, roots := turntest.StartTLS(t)
 	var mu sync.Mutex
 	var got []string
+	hellos := make(chan [16]byte, 4)
+	vps := echoVPSWithHello(t, func(session [16]byte) {
+		select {
+		case hellos <- session:
+		case <-t.Context().Done():
+		}
+	})
 	cfg := tr.Config{
-		Server: echoVPS(t).Addr().AddrPort(), TURNServer: udp.Addr(), TURNUsername: udp.Username, TURNPassword: udp.Password,
+		Server: vps.Addr().AddrPort(), TURNServer: udp.Addr(), TURNUsername: udp.Username, TURNPassword: udp.Password,
 		AllowInsecureFallback: true,
 		TURNFallbacks: []tr.TURNEndpoint{
 			{Server: tcp.Addr(), Username: tcp.Username, Password: tcp.Password, Transport: tr.TransportTCP},
@@ -118,11 +127,22 @@ func TestTransportHandover(t *testing.T) {
 	cfg.TURNFallbacks[1].TLS.ServerName = "wrong.invalid"
 	cfg.TURNFallbacks[1].TLS.RootCAs = x509.NewCertPool()
 	cfg.TURNFallbacks[0].Password = "changed"
+	var initial [16]byte
 	for i := range 4 {
 		if i > 0 {
 			d.Handover("test route rotation")
 		}
 		checkEcho(t, d, c, i)
+		select {
+		case id := <-hellos:
+			if i == 0 {
+				initial = id
+			} else if id != initial {
+				t.Fatalf("session changed on route %d", i)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("missing hello on route %d", i)
+		}
 	}
 	want := []string{"udp " + udp.Addr(), "tcp " + tcp.Addr(), "tcp " + tls.Addr(), "udp " + udp.Addr()}
 	mu.Lock()
@@ -188,5 +208,69 @@ func TestTransportCancelDuringSetup(t *testing.T) {
 	}
 	if _, err := c.Write([]byte("x")); !errors.Is(err, net.ErrClosed) || len(entered) != 0 {
 		t.Fatalf("worker after close: %v %+v", err, d.Stats())
+	}
+}
+
+// blockedPermissionConn lets allocation finish, then blocks the first
+// exit-handshake write until the worker closes the underlying TURN stream.
+type blockedPermissionConn struct {
+	net.Conn
+	entered chan struct{}
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func (c *blockedPermissionConn) Write(b []byte) (int, error) {
+	var msg stun.Message
+	if stun.IsMessage(b) && stun.Decode(b, &msg) == nil && msg.Type.Method == stun.MethodCreatePermission {
+		select {
+		case c.entered <- struct{}{}:
+		default:
+		}
+		<-c.closed
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(b)
+}
+
+func (c *blockedPermissionConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+func TestTransportFallbackBlockedPermission(t *testing.T) {
+	primary := turntest.StartTCP(t)
+	other, ca := turntest.StartTLS(t)
+	entered := make(chan struct{}, 1)
+	cfg := tr.Config{
+		Server: echoVPS(t).Addr().AddrPort(), TURNTransport: tr.TransportTCP,
+		TURNServer: primary.Addr(), TURNUsername: primary.Username, TURNPassword: primary.Password,
+		TURNConnectTimeout: 500 * time.Millisecond, AllowInsecureFallback: true,
+		TURNFallbacks: []tr.TURNEndpoint{{Server: other.Addr(), Username: other.Username, Password: other.Password, Transport: tr.TransportTLS, TLS: &tr.TLSOptions{RootCAs: ca}}},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := new(net.Dialer).DialContext(ctx, network, addr)
+			if err != nil || addr != primary.Addr() {
+				return c, err
+			}
+			return &blockedPermissionConn{Conn: c, entered: entered, closed: make(chan struct{})}, nil
+		},
+	}
+	d, c := startTransport(t, cfg)
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("primary never attempted CreatePermission")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := d.WaitReady(ctx, 1); err != nil {
+		t.Fatalf("blocked handshake prevented fallback: %v %+v", err, d.Stats())
+	}
+	checkEcho(t, d, c, 1)
+	// A timer left attached to the successful handshake would retire it.
+	time.Sleep(cfg.TURNConnectTimeout + 100*time.Millisecond)
+	checkEcho(t, d, c, 1)
+	if other.Allocations() != 1 || d.Stats().Restarts != 1 {
+		t.Fatalf("expected one successful fallback: %+v", d.Stats())
 	}
 }

@@ -147,7 +147,7 @@ func (w *worker) once(ctx context.Context, index int) (reached bool, err error) 
 		p.connecting.Add(-1)
 		return false, ctx.Err()
 	}
-	conn, err := p.o.Wrapper.Client(wctx, alloc.Relayed(), p.o.Peer)
+	conn, err := w.handshake(wctx, alloc.Relayed(), route.Transport)
 	<-p.handshakes
 	p.connecting.Add(-1)
 	if err != nil {
