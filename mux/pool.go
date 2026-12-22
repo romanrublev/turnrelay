@@ -42,12 +42,14 @@ type Acquirer interface {
 const DefaultUplinkQueue = 256
 
 type Options struct {
-	Workers       int
-	Peer          *net.UDPAddr
-	Wrapper       obfs.Wrapper
-	Creds         Acquirer
-	TURNUDP       bool
-	TURNOverride  string
+	Workers      int
+	Peer         *net.UDPAddr
+	Wrapper      obfs.Wrapper
+	Creds        Acquirer
+	TURNUDP      bool
+	TURNOverride string
+	// A configured plan supersedes Creds, TURNUDP and TURNOverride.
+	TURNPlan      TURNPlan
 	ProbeInterval time.Duration
 	// HealthProbeInterval is how often each worker sends a health probe to
 	// measure its relay's RTT and loss (the server echoes probes). It is

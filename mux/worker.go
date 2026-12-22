@@ -32,34 +32,49 @@ type worker struct {
 // so one outage does not tax every later reconnect with the maximum wait.
 func (w *worker) run(ctx context.Context) {
 	var backoff time.Duration
+	plan := w.pool.o.TURNPlan
+	count := max(1, len(plan.routes))
+	index, failed := 0, 0
 	for {
 		start := time.Now()
-		reached, err := w.once(ctx)
+		reached, err := w.once(ctx, index)
 		if ctx.Err() != nil {
 			return
 		}
 		w.pool.restarts.Add(1)
-		if errors.Is(err, errHandover) {
-			// The path changed under us: rebuild at once, only spread across
-			// the pool so the relay does not see one burst.
-			backoff = 0
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(jitter(handoverBackoff)):
-			}
-			continue
+		index = (index + 1) % count
+		if reached {
+			failed, backoff = 0, 0
+		} else {
+			failed++
 		}
-		healthy := reached || time.Since(start) > w.pool.o.BackoffMax
-		backoff = nextBackoff(backoff, healthy, w.pool.o.BackoffMin, w.pool.o.BackoffMax)
-		if err != nil {
+		var delay time.Duration
+		switch {
+		case errors.Is(err, errHandover):
+			// Spread handovers across the pool without cooling the relay.
+			delay = handoverBackoff
+		case count > 1 && failed < count:
+			// Try unused routes promptly. Pace a flapping live connection.
+			if reached {
+				delay = handoverBackoff
+			}
+		default:
+			failed = 0
+			healthy := reached || time.Since(start) > w.pool.o.BackoffMax
+			backoff = nextBackoff(backoff, healthy, w.pool.o.BackoffMin, w.pool.o.BackoffMax)
+			delay = backoff
+		}
+		if err != nil && !errors.Is(err, errHandover) {
 			w.pool.setErr(err)
-			w.pool.o.Logf("mux: worker %d: %v; retry in %v", w.id, err, backoff)
+			w.pool.o.Logf("mux: worker %d: %v; retry route %d in %v", w.id, err, index, delay)
+		}
+		if delay == 0 {
+			continue
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(jitter(backoff)):
+		case <-time.After(jitter(delay)):
 		}
 	}
 }
@@ -76,7 +91,7 @@ func nextBackoff(prev time.Duration, healthy bool, minB, maxB time.Duration) tim
 
 // once runs one allocation to completion. reached reports whether the
 // session got as far as the active state, which run uses to reset backoff.
-func (w *worker) once(ctx context.Context) (reached bool, err error) {
+func (w *worker) once(ctx context.Context, index int) (reached bool, err error) {
 	p := w.pool
 	// A fresh attempt already uses the current path. Keep any handover
 	// that arrives during setup, including just after WaitReady returns.
@@ -84,22 +99,16 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	case <-p.restart[w.id]:
 	default:
 	}
-	lease, err := p.o.Creds.Acquire(ctx, w.id)
-	if err != nil {
-		return false, err
+	route := TURNRoute{Creds: p.o.Creds, Transport: relay.TransportTCP}
+	if p.o.TURNUDP {
+		route.Transport = relay.TransportUDP
 	}
-	server := lease.Cred.Relay(lease.Index)
-	if p.o.TURNOverride != "" {
-		server = p.o.TURNOverride
+	plan := p.o.TURNPlan
+	if len(plan.routes) > 0 {
+		route = plan.routes[index]
 	}
-	p.connecting.Add(1)
-	alloc, err := relay.Allocate(ctx, relay.Options{
-		Server: server, Username: lease.Cred.Username, Password: lease.Cred.Password,
-		UDP: p.o.TURNUDP, PeerIsIPv6: p.o.Peer.IP.To4() == nil, DialContext: p.o.DialContext,
-	})
+	lease, alloc, err := w.allocate(ctx, route)
 	if err != nil {
-		p.connecting.Add(-1)
-		p.o.Creds.Failed(lease, err)
 		return false, err
 	}
 	// evicted is set when the supervisor retires this worker's relay; the
@@ -109,12 +118,23 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	evicted := false
 	defer func() {
 		if evicted {
-			p.o.Creds.FailedRelay(lease)
+			route.Creds.FailedRelay(lease)
 		} else {
-			p.o.Creds.Release(lease)
+			route.Creds.Release(lease)
 		}
 	}()
 	defer alloc.Close()
+	// A DTLS close alert can queue behind a blocked TURN stream write.
+	// Retire that allocation first, including during a canceled handshake.
+	closeStream := func() {
+		if route.Transport != relay.TransportUDP {
+			_ = alloc.Relayed().Close()
+		}
+	}
+	if route.Transport != relay.TransportUDP {
+		stop := context.AfterFunc(ctx, closeStream)
+		defer stop()
+	}
 
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -133,7 +153,8 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer conn.Close()
+	closeConn := func() { closeStream(); _ = conn.Close() }
+	defer closeConn()
 
 	// Writers to this conn get a guard each, and a watchdog judges a relay that
 	// stops taking bytes. Without it a blocked write wedges every writer behind
@@ -155,7 +176,7 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 			case now := <-t.C:
 				if d, bad := stalled(now, writeStallAfter, &uplinkWrite, &probeWrite); bad {
 					p.o.Logf("mux: worker %d: relay write stuck for %v, restarting", w.id, d.Truncate(time.Millisecond))
-					_ = conn.Close()
+					closeConn()
 					errCh <- errWriteStalled
 					return
 				}
@@ -192,7 +213,7 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 	health.reset()
 	health.setActive(true)
 	defer health.setActive(false)
-	p.o.Logf("mux: worker %d up via %s relayed %s", w.id, server, alloc.RelayedAddr())
+	p.o.Logf("mux: worker %d up via %s relayed %s (route %d, %s)", w.id, w.server(lease), alloc.RelayedAddr(), index, route.Transport)
 
 	var lastInbound atomic.Int64
 	lastInbound.Store(time.Now().UnixNano())
@@ -316,7 +337,7 @@ func (w *worker) once(ctx context.Context) (reached bool, err error) {
 		evicted = true
 	case <-p.restart[w.id]:
 		err = errHandover
-		_ = conn.Close()
+		closeConn()
 	}
 	cancel()
 	_ = conn.SetReadDeadline(time.Now())

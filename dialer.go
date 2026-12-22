@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"strconv"
 	"sync"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs"
 	"github.com/romanrublev/turnrelay/provider"
-	"github.com/romanrublev/turnrelay/provider/static"
 )
 
 type Mode = obfs.Mode
@@ -52,8 +50,16 @@ type Config struct {
 	// on-path MITM (the TURN relay or a network attacker). Empty keeps the
 	// legacy unauthenticated DTLS. See obfs.Options.ServerFingerprint.
 	ServerFingerprint []byte
-	TURNUDP           *bool // nil means true
-	Logf              func(string, ...any)
+	TURNUDP           *bool         // legacy selector, mutually exclusive with TURNTransport
+	TURNTransport     TURNTransport `json:"transport,omitempty"` // defaults to UDP
+	TURNTLS           *TLSOptions   `json:"tls,omitempty"`
+	// TURNFallbacks are tried in order on failure or handover, per worker.
+	TURNFallbacks         []TURNEndpoint `json:"fallbacks,omitempty"`
+	AllowInsecureFallback bool           `json:"allowInsecureFallback,omitempty"`
+	// TURNConnectTimeout bounds credential acquisition through allocation,
+	// separately per attempt. Zero uses 5s with fallbacks, otherwise no extra limit.
+	TURNConnectTimeout time.Duration
+	Logf               func(string, ...any)
 	// DialContext opens connected sockets to the TURN relay.
 	DialContext func(ctx context.Context, network, address string) (net.Conn, error)
 	// Fetcher supplies authorized credentials for each source ID instead of static credentials.
@@ -70,7 +76,7 @@ type Stats struct {
 
 type Dialer struct {
 	workers int
-	creds   *credpool.Pool
+	creds   []*credpool.Pool
 	pool    *mux.Pool
 	peer    *net.UDPAddr
 
@@ -100,31 +106,9 @@ func New(cfg Config) (*Dialer, error) {
 	if cfg.Provider != "" && cfg.Provider != ProviderStatic {
 		return nil, fmt.Errorf("turnrelay: unsupported provider %q", cfg.Provider)
 	}
-	links := append([]string(nil), cfg.Sources...)
-	fetcher := cfg.Fetcher
-	if fetcher == nil {
-		if len(links) != 0 || cfg.TURNUsername == "" || cfg.TURNPassword == "" {
-			return nil, errors.New("turnrelay: provide static TURN credentials or a Fetcher")
-		}
-		host, port, err := net.SplitHostPort(cfg.TURNServer)
-		n, parseErr := strconv.ParseUint(port, 10, 16)
-		if err != nil || host == "" || parseErr != nil || n == 0 {
-			return nil, errors.New("turnrelay: expected TURN host and nonzero port")
-		}
-		links = []string{"static"}
-		fetcher = static.New(cfg.TURNServer, cfg.TURNUsername, cfg.TURNPassword)
-	} else {
-		if cfg.TURNServer != "" || cfg.TURNUsername != "" || cfg.TURNPassword != "" || cfg.Provider != "" {
-			return nil, errors.New("turnrelay: cannot mix static credentials and Fetcher")
-		}
-		if len(links) == 0 {
-			links = []string{"default"}
-		}
-		for _, id := range links {
-			if id == "" {
-				return nil, errors.New("turnrelay: empty credential source")
-			}
-		}
+	plan, pools, err := cfg.turnPlan()
+	if err != nil {
+		return nil, err
 	}
 	if len(cfg.ServerFingerprint) != 0 && len(cfg.ServerFingerprint) != 32 {
 		return nil, errors.New("turnrelay: expected SHA-256 certificate fingerprint")
@@ -148,15 +132,10 @@ func New(cfg Config) (*Dialer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("turnrelay: %w", err)
 	}
-	udp := true
-	if cfg.TURNUDP != nil {
-		udp = *cfg.TURNUDP
-	}
-	d := &Dialer{workers: cfg.Connections, peer: net.UDPAddrFromAddrPort(peer)}
-	d.creds = credpool.New(fetcher, credpool.Options{Links: links, Logf: cfg.Logf, TTL: 8 * time.Hour, Margin: 30 * time.Minute})
+	d := &Dialer{workers: cfg.Connections, peer: net.UDPAddrFromAddrPort(peer), creds: pools}
 	d.pool = mux.New(mux.Options{
-		Workers: cfg.Connections, Peer: d.peer, Wrapper: wrapper, Creds: d.creds,
-		TURNUDP: udp, Logf: cfg.Logf, DialContext: cfg.DialContext,
+		Workers: cfg.Connections, Peer: d.peer, Wrapper: wrapper, TURNPlan: plan,
+		Logf: cfg.Logf, DialContext: cfg.DialContext,
 		Password: cfg.Password,
 	})
 	return d, nil
@@ -287,11 +266,17 @@ func OpenPacket(ctx context.Context, cfg Config) (net.PacketConn, error) {
 }
 
 func (d *Dialer) Stats() Stats {
-	ps, cs := d.pool.Stats(), d.creds.Stats()
-	st := Stats{Workers: d.workers, Active: ps.Active, Connecting: ps.Connecting, Restarts: ps.Restarts,
-		CredSlots: cs.Slots, RefreshPausedUntil: cs.RefreshPausedUntil, LastError: ps.LastError}
-	if st.LastError == "" {
-		st.LastError = cs.LastError
+	ps := d.pool.Stats()
+	st := Stats{Workers: d.workers, Active: ps.Active, Connecting: ps.Connecting, Restarts: ps.Restarts, LastError: ps.LastError}
+	for _, pool := range d.creds {
+		cs := pool.Stats()
+		st.CredSlots += cs.Slots
+		if cs.RefreshPausedUntil.After(st.RefreshPausedUntil) {
+			st.RefreshPausedUntil = cs.RefreshPausedUntil
+		}
+		if st.LastError == "" {
+			st.LastError = cs.LastError
+		}
 	}
 	return st
 }

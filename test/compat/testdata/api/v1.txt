@@ -12,6 +12,11 @@ type Config struct (comparable=false)
   WrapKey []byte
   ServerFingerprint []byte
   TURNUDP *bool
+  TURNTransport TURNTransport "json:\"transport,omitempty\""
+  TURNTLS *TLSOptions "json:\"tls,omitempty\""
+  TURNFallbacks []TURNEndpoint "json:\"fallbacks,omitempty\""
+  AllowInsecureFallback bool "json:\"allowInsecureFallback,omitempty\""
+  TURNConnectTimeout time.Duration
   Logf func(string, ...any)
   DialContext func(ctx context.Context, network string, address string) (net.Conn, error)
   Sources []string
@@ -46,6 +51,17 @@ type Stats struct (comparable=true)
   CredSlots int
   RefreshPausedUntil time.Time
   LastError string
+type TLSOptions = github.com/romanrublev/turnrelay/relay.TLSOptions
+type TURNEndpoint struct (comparable=true)
+  Server string "json:\"server\""
+  Username string "json:\"username\""
+  Password string "json:\"password\""
+  Transport TURNTransport "json:\"transport\""
+  TLS *TLSOptions "json:\"tls,omitempty\""
+type TURNTransport = github.com/romanrublev/turnrelay/relay.Transport
+const TransportTCP github.com/romanrublev/turnrelay/relay.Transport = "tcp"
+const TransportTLS github.com/romanrublev/turnrelay/relay.Transport = "tls"
+const TransportUDP github.com/romanrublev/turnrelay/relay.Transport = "udp"
 
 package github.com/romanrublev/turnrelay/credpool credpool
 var ErrRelayCooling error
@@ -146,6 +162,7 @@ func IsControl(b []byte) bool
 const MaxPayload untyped int = 1400
 func New(o Options) *Pool
 func NewServer(o ServerOptions) *Server
+func NewTURNPlan(routes []TURNRoute, timeout time.Duration, allowInsecureFallback bool) (TURNPlan, error)
 type Options struct (comparable=false)
   Workers int
   Peer *net.UDPAddr
@@ -153,6 +170,7 @@ type Options struct (comparable=false)
   Creds Acquirer
   TURNUDP bool
   TURNOverride string
+  TURNPlan TURNPlan
   ProbeInterval time.Duration
   HealthProbeInterval time.Duration
   SuperviseInterval time.Duration
@@ -199,6 +217,11 @@ type Stats struct (comparable=true)
   Connecting int
   Restarts int
   LastError string
+type TURNPlan struct (comparable=false)
+type TURNRoute struct (comparable=true)
+  Creds Acquirer
+  Transport github.com/romanrublev/turnrelay/relay.Transport
+  TLS *github.com/romanrublev/turnrelay/relay.TLSOptions
 func VerifyAuth(password string, session [16]byte, tag []byte) bool
 
 package github.com/romanrublev/turnrelay/obfs obfs
@@ -279,9 +302,18 @@ type Options struct (comparable=false)
   Username string
   Password string
   UDP bool
+  Transport Transport
+  TLS *TLSOptions
   PeerIsIPv6 bool
   Logger github.com/pion/logging.LoggerFactory
   DialContext func(ctx context.Context, network string, address string) (net.Conn, error)
+type TLSOptions struct (comparable=true)
+  ServerName string
+  RootCAs *crypto/x509.CertPool
+type Transport string
+const TransportTCP Transport = "tcp"
+const TransportTLS Transport = "tls"
+const TransportUDP Transport = "udp"
 
 package github.com/romanrublev/turnrelay/relay/turntest turntest
 type Server struct (comparable=true)
@@ -294,6 +326,7 @@ func (*Server).Restart(t testing.TB)
 func (*Server).SetQuota(n int)
 func Start(t testing.TB) *Server
 func StartTCP(t testing.TB) *Server
+func StartTLS(t testing.TB) (*Server, *crypto/x509.CertPool)
 
 package github.com/romanrublev/turnrelay/xray xray
 var ErrTarget error

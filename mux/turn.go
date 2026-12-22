@@ -1,0 +1,100 @@
+package mux
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/romanrublev/turnrelay/credpool"
+	"github.com/romanrublev/turnrelay/relay"
+)
+
+// TURNRoute binds a transport and TLS identity to its own credential source.
+type TURNRoute struct {
+	Creds     Acquirer
+	Transport relay.Transport
+	TLS       *relay.TLSOptions
+}
+
+// TURNPlan is an immutable ordered set of routes. Its zero value uses
+// Options.Creds, TURNUDP and TURNOverride for backwards compatibility.
+type TURNPlan struct {
+	routes  []TURNRoute
+	timeout time.Duration
+}
+
+// NewTURNPlan snapshots the route settings. A worker can wrap around to
+// route zero, so a mixed plan always needs explicit downgrade permission.
+func NewTURNPlan(routes []TURNRoute, timeout time.Duration, allowInsecureFallback bool) (TURNPlan, error) {
+	if len(routes) == 0 || timeout < 0 {
+		return TURNPlan{}, errors.New("mux: expected TURN routes and a nonnegative connect timeout")
+	}
+	if timeout == 0 && len(routes) > 1 {
+		timeout = 5 * time.Second
+	}
+	plan := TURNPlan{routes: append([]TURNRoute(nil), routes...), timeout: timeout}
+	var secure, plain bool
+	for i := range plan.routes {
+		r := &plan.routes[i]
+		if r.Creds == nil {
+			return TURNPlan{}, errors.New("mux: missing TURN credential source")
+		}
+		switch r.Transport {
+		case relay.TransportTLS:
+			secure = true
+			if r.TLS != nil {
+				opts := *r.TLS
+				if opts.RootCAs != nil {
+					opts.RootCAs = opts.RootCAs.Clone()
+				}
+				r.TLS = &opts
+			}
+		case relay.TransportTCP, relay.TransportUDP:
+			plain = true
+			if r.TLS != nil {
+				return TURNPlan{}, errors.New("mux: TLS options require TURN over TLS")
+			}
+		default:
+			return TURNPlan{}, errors.New("mux: expected TURN transport udp, tcp or tls")
+		}
+	}
+	if secure && plain && !allowInsecureFallback {
+		return TURNPlan{}, errors.New("mux: mixing TLS and plaintext TURN requires AllowInsecureFallback")
+	}
+	return plan, nil
+}
+
+func (w *worker) server(lease *credpool.Lease) string {
+	o := &w.pool.o
+	if len(o.TURNPlan.routes) == 0 && o.TURNOverride != "" {
+		return o.TURNOverride
+	}
+	return lease.Cred.Relay(lease.Index)
+}
+
+// The attempt deadline ends at allocation. The worker context continues
+// to govern the exit handshake, keepalives and application traffic.
+func (w *worker) allocate(ctx context.Context, route TURNRoute) (*credpool.Lease, *relay.Allocation, error) {
+	p := w.pool
+	if timeout := p.o.TURNPlan.timeout; timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	lease, err := route.Creds.Acquire(ctx, w.id)
+	if err != nil {
+		return nil, nil, err
+	}
+	p.connecting.Add(1)
+	alloc, err := relay.Allocate(ctx, relay.Options{
+		Transport: route.Transport, TLS: route.TLS,
+		Server: w.server(lease), Username: lease.Cred.Username, Password: lease.Cred.Password,
+		PeerIsIPv6: p.o.Peer.IP.To4() == nil, DialContext: p.o.DialContext,
+	})
+	if err != nil {
+		p.connecting.Add(-1)
+		route.Creds.Failed(lease, err)
+		return nil, nil, err
+	}
+	return lease, alloc, nil
+}
