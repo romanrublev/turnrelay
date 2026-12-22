@@ -27,8 +27,9 @@ acceptance is independent of the core release.
 
 ## Standalone Xray modules
 
-Run these commands at the repository root. Both use loopback and separate
-Go modules so that the Xray revision in one does not change the other.
+Run these commands at the repository root. `make xray-paired` and
+`make xray-finalmask` use loopback and separate Go modules so each can
+pin its own Xray revision.
 
 | Command | Scope | Limit |
 | --- | --- | --- |

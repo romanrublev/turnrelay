@@ -212,23 +212,28 @@ func TestTransportCancelDuringSetup(t *testing.T) {
 }
 
 // blockedPermissionConn lets allocation finish, then blocks the first
-// exit-handshake write until the worker closes the underlying TURN stream.
+// exit-handshake write and the final Refresh until the TURN socket closes.
 type blockedPermissionConn struct {
 	net.Conn
-	entered chan struct{}
+	entered chan *blockedPermissionConn
 	closed  chan struct{}
 	once    sync.Once
 }
 
 func (c *blockedPermissionConn) Write(b []byte) (int, error) {
 	var msg stun.Message
-	if stun.IsMessage(b) && stun.Decode(b, &msg) == nil && msg.Type.Method == stun.MethodCreatePermission {
-		select {
-		case c.entered <- struct{}{}:
-		default:
+	if stun.IsMessage(b) && stun.Decode(b, &msg) == nil {
+		switch msg.Type.Method {
+		case stun.MethodCreatePermission:
+			select {
+			case c.entered <- c:
+			default:
+			}
+			fallthrough
+		case stun.MethodRefresh:
+			<-c.closed
+			return 0, net.ErrClosed
 		}
-		<-c.closed
-		return 0, net.ErrClosed
 	}
 	return c.Conn.Write(b)
 }
@@ -239,11 +244,22 @@ func (c *blockedPermissionConn) Close() error {
 }
 
 func TestTransportFallbackBlockedPermission(t *testing.T) {
-	primary := turntest.StartTCP(t)
+	for _, transport := range []tr.TURNTransport{tr.TransportUDP, tr.TransportTCP} {
+		t.Run(string(transport), func(t *testing.T) { checkBlockedPermission(t, transport, false) })
+	}
+	t.Run("cancel-udp", func(t *testing.T) { checkBlockedPermission(t, tr.TransportUDP, true) })
+}
+
+func checkBlockedPermission(t *testing.T, transport tr.TURNTransport, cancelDuringHandshake bool) {
+	start := turntest.Start
+	if transport == tr.TransportTCP {
+		start = turntest.StartTCP
+	}
+	primary := start(t)
 	other, ca := turntest.StartTLS(t)
-	entered := make(chan struct{}, 1)
+	entered := make(chan *blockedPermissionConn, 1)
 	cfg := tr.Config{
-		Server: echoVPS(t).Addr().AddrPort(), TURNTransport: tr.TransportTCP,
+		Server: echoVPS(t).Addr().AddrPort(), TURNTransport: transport,
 		TURNServer: primary.Addr(), TURNUsername: primary.Username, TURNPassword: primary.Password,
 		TURNConnectTimeout: 500 * time.Millisecond, AllowInsecureFallback: true,
 		TURNFallbacks: []tr.TURNEndpoint{{Server: other.Addr(), Username: other.Username, Password: other.Password, Transport: tr.TransportTLS, TLS: &tr.TLSOptions{RootCAs: ca}}},
@@ -255,11 +271,28 @@ func TestTransportFallbackBlockedPermission(t *testing.T) {
 			return &blockedPermissionConn{Conn: c, entered: entered, closed: make(chan struct{})}, nil
 		},
 	}
+	if cancelDuringHandshake {
+		cfg.TURNConnectTimeout = time.Minute
+	}
 	d, c := startTransport(t, cfg)
 	select {
-	case <-entered:
+	case blocked := <-entered:
+		defer blocked.Close() // let cleanup finish even if the worker gets stuck
 	case <-time.After(2 * time.Second):
 		t.Fatal("primary never attempted CreatePermission")
+	}
+	if cancelDuringHandshake {
+		closed := make(chan error, 1)
+		go func() { closed <- d.Close() }()
+		select {
+		case err := <-closed:
+			if err != nil || d.Stats().Connecting != 0 || d.Stats().Restarts != 0 || other.Allocations() != 0 {
+				t.Fatalf("close during handshake: %v %+v", err, d.Stats())
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("blocked handshake prevented dialer close")
+		}
+		return
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

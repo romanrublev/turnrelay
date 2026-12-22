@@ -159,9 +159,9 @@ to plaintext TURN after a certificate error. Leave it off for TLS-only use.
 `TURNConnectTimeout` bounds one attempt from credential acquisition through
 TURN allocation. Zero adds a five-second limit with fallbacks and leaves a
 single route under the original context. Negative values are invalid.
-For TCP and TLS, the exit handshake gets a separate budget of the same
+On every transport, the exit handshake gets a separate budget of the same
 length once a handshake slot becomes available. Without an explicit limit
-or fallbacks, the stream handshake has a 20-second limit. The wrapper can
+or fallbacks, the exit handshake has a 20-second limit. The wrapper can
 time out sooner. Budget separately for the overall `WaitReady`.
 Connection setup deadlines do not govern established allocations.
 `CredSlots` sums slots across routes and `RefreshPausedUntil` reports the
@@ -171,7 +171,8 @@ latest pool pause. Other routes may remain available during that pause.
 IP and port. DNS resolution precedes the hook. Return a connected raw socket
 and transfer ownership to the session. Core performs TLS on the TCP socket
 when requested. The UDP socket must preserve datagrams. Fetch and dial
-callbacks must honor cancellation. Hosts can share a fetcher across
+callbacks must honor cancellation. As required by `net.Conn`, closing a
+custom socket must unblock pending reads and writes. Hosts can share a fetcher across
 sessions and dials can overlap within one session.
 Make callbacks concurrency-safe. Keep `Logf` fast. Avoid calling Close from worker
 callbacks because it waits for those workers. Keep errors and log arguments

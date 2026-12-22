@@ -57,9 +57,9 @@ type Config struct {
 	TURNFallbacks         []TURNEndpoint `json:"fallbacks,omitempty"`
 	AllowInsecureFallback bool           `json:"allowInsecureFallback,omitempty"`
 	// TURNConnectTimeout bounds credential acquisition through allocation,
-	// separately per attempt. TCP/TLS exit handshakes get a fresh budget.
+	// separately per attempt. Each exit handshake gets a fresh budget.
 	// Zero selects 5s with fallbacks. For a single route, zero leaves setup
-	// under the lifetime context and limits stream handshakes to 20s.
+	// under the lifetime context and limits exit handshakes to 20s.
 	TURNConnectTimeout time.Duration
 	Logf               func(string, ...any)
 	// DialContext opens connected sockets to the TURN relay.

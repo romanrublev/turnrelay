@@ -101,12 +101,9 @@ func (w *worker) allocate(ctx context.Context, route TURNRoute) (*credpool.Lease
 }
 
 // Start a separate budget once the worker owns a handshake slot. Canceling
-// DTLS alone cannot interrupt a TURN CreatePermission blocked in TCP Write.
-func (w *worker) handshake(ctx context.Context, underlay net.PacketConn, transport relay.Transport) (net.Conn, error) {
+// DTLS alone cannot interrupt a TURN CreatePermission blocked in a socket write.
+func (w *worker) handshake(ctx context.Context, underlay net.PacketConn) (net.Conn, error) {
 	o := &w.pool.o
-	if transport == relay.TransportUDP {
-		return o.Wrapper.Client(ctx, underlay, o.Peer)
-	}
 	timeout := o.TURNPlan.timeout
 	if timeout == 0 {
 		timeout = 20 * time.Second // match the default obfs handshake timeout
@@ -117,7 +114,7 @@ func (w *worker) handshake(ctx context.Context, underlay net.PacketConn, transpo
 	conn, err := o.Wrapper.Client(ctx, underlay, o.Peer)
 	stop() // detach before canceling a successful handshake's context
 	if ctx.Err() != nil {
-		// If success raced expiry, retire the stream before the DTLS alert.
+		// If success raced expiry, retire the allocation before the DTLS alert.
 		_ = underlay.Close()
 		if conn != nil {
 			_ = conn.Close()

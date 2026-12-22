@@ -59,17 +59,16 @@ type Options struct {
 type Allocation struct {
 	client  *turn.Client
 	relayed net.PacketConn
-	base    io.Closer
 }
 
 // A wrapper may close the relayed socket before its owner closes the
-// allocation. Give both paths the same bounded stream shutdown.
-type streamRelay struct {
+// allocation. Give both paths the same bounded shutdown.
+type managedRelay struct {
 	net.PacketConn
 	close func() error
 }
 
-func (r *streamRelay) Close() error { return r.close() }
+func (r *managedRelay) Close() error { return r.close() }
 
 // connectedUDP makes a connected UDP socket usable as net.PacketConn.
 type connectedUDP struct{ *net.UDPConn }
@@ -266,33 +265,27 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 		client.Close()
 		return nil, fmt.Errorf("relay: allocate: %w", err)
 	}
-	if transport == TransportUDP {
-		return &Allocation{client: client, relayed: relayed, base: base}, nil
-	}
-	closeStream := sync.OnceValue(func() error {
+	closeAllocation := sync.OnceValue(func() error {
 		// Pion writes a final TURN Refresh and TLS sends close_notify.
-		// Give both a chance, then interrupt even a blocked stream write.
+		// Give both a chance, then interrupt even a blocked socket write.
 		timer := time.AfterFunc(250*time.Millisecond, closeSocket)
 		defer timer.Stop()
 		err := relayed.Close()
 		client.Close()
-		_ = turnConn.Close()
+		if tlsConfig != nil {
+			_ = turnConn.Close()
+		} else {
+			closeSocket()
+		}
 		return err
 	})
-	return &Allocation{client: client, relayed: &streamRelay{relayed, closeStream}}, nil
+	return &Allocation{client: client, relayed: &managedRelay{relayed, closeAllocation}}, nil
 }
 
 func (a *Allocation) Relayed() net.PacketConn { return a.relayed }
 func (a *Allocation) RelayedAddr() net.Addr   { return a.relayed.LocalAddr() }
 
-func (a *Allocation) Close() error {
-	err := a.relayed.Close()
-	if a.base != nil { // streamRelay owns the stream and client itself
-		a.client.Close()
-		_ = a.base.Close()
-	}
-	return err
-}
+func (a *Allocation) Close() error { return a.relayed.Close() }
 
 // Keepalive sends STUN Binding requests until ctx ends; VK relays drop
 // silent allocations well before the 10 minute lifetime.

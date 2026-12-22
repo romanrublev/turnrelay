@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -124,17 +125,6 @@ func (w *worker) once(ctx context.Context, index int) (reached bool, err error) 
 		}
 	}()
 	defer alloc.Close()
-	// A DTLS close alert can queue behind a blocked TURN stream write.
-	// Retire that allocation first, including during a canceled handshake.
-	closeStream := func() {
-		if route.Transport != relay.TransportUDP {
-			_ = alloc.Relayed().Close()
-		}
-	}
-	if route.Transport != relay.TransportUDP {
-		stop := context.AfterFunc(ctx, closeStream)
-		defer stop()
-	}
 
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -147,13 +137,25 @@ func (w *worker) once(ctx context.Context, index int) (reached bool, err error) 
 		p.connecting.Add(-1)
 		return false, ctx.Err()
 	}
-	conn, err := w.handshake(wctx, alloc.Relayed(), route.Transport)
+	conn, err := w.handshake(wctx, alloc.Relayed())
 	<-p.handshakes
 	p.connecting.Add(-1)
 	if err != nil {
 		return false, err
 	}
-	closeConn := func() { closeStream(); _ = conn.Close() }
+	// A DTLS close alert can queue behind a blocked TURN write. Preserve
+	// graceful UDP shutdown, but bound the wait even on custom sockets.
+	closeConn := sync.OnceFunc(func() {
+		if route.Transport == relay.TransportUDP {
+			timer := time.AfterFunc(250*time.Millisecond, func() { _ = alloc.Close() })
+			defer timer.Stop()
+		} else {
+			_ = alloc.Close()
+		}
+		_ = conn.Close()
+	})
+	stopClose := context.AfterFunc(ctx, closeConn)
+	defer stopClose()
 	defer closeConn()
 
 	// Writers to this conn get a guard each, and a watchdog judges a relay that
