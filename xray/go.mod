@@ -3,7 +3,7 @@ module github.com/romanrublev/turnrelay/xray
 go 1.27.0
 
 require (
-	github.com/romanrublev/turnrelay v1.0.1
+	github.com/romanrublev/turnrelay v1.1.0
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0
 )
 
@@ -44,3 +44,5 @@ require (
 	layeh.com/gopher-luar v1.0.11 // indirect
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
+
+replace github.com/romanrublev/turnrelay => ..
