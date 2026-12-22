@@ -9,8 +9,8 @@ go run .
 The first build may download dependencies. The program itself uses only
 IPv4 loopback, ephemeral UDP ports, fresh passwords and an in-memory DTLS
 certificate. It needs no external TURN service, Xray executable or config
-file. [go.mod](go.mod) selects the published TurnRelay Core v1.0.1 and
-Xray adapter v0.1.1 with the Xray-core v26.11.9 snapshot at `676eaf66f8f0`.
+file. [go.mod](go.mod) selects the published TurnRelay Core v1.1.0 and
+Xray adapter v0.1.2 with the Xray-core v26.11.9 snapshot at `676eaf66f8f0`.
 
 ### What to expect
 
