@@ -1,6 +1,15 @@
 # TurnRelay changelog
 
-[Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.md) · [Migration and rollback](docs/migration.md)
+[Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.1.md) · [Migration and rollback](docs/migration.md)
+
+## Core v1.1.0 · 22 December 2026
+
+- Choose UDP, TCP or verified TLS to TURN. A session can move through an
+  ordered list of relays while keeping its logical peer and packet socket.
+- Setup timeouts and cancellation now interrupt blocked TURN writes.
+  Mixed TLS and plaintext routes require explicit opt-in.
+- `xray/v0.1.2` and `singbox/v1.0.2` update their Core dependency.
+  The [FinalMask lab](experiments/xray-finalmask/TRANSPORTS.md) remains experimental.
 
 ## Core v1.0.1 · 21 December 2026
 

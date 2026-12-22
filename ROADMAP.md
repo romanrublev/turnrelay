@@ -19,7 +19,7 @@ that want to import the transport as a Go dependency.
 
 ## Validation and follow-up
 
-See the [release notes](docs/release-notes-v1.md) and [verification procedure](docs/release-v1.md).
+See the [release notes](docs/release-notes-v1.1.md) and [verification procedure](docs/release-v1.md).
 The 24-hour run was still in progress at release. Independent integration
 review and external use of v1.0.0 remain unverified.
 

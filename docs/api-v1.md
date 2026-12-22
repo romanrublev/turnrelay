@@ -118,7 +118,7 @@ if the host will reuse its backing array. Return or wrap
 `provider.ErrRateLimited` to pause new fetches for that pool. Existing
 usable slots may still serve workers. See `Stats().RefreshPausedUntil`.
 
-### TURN transport and failover (unreleased)
+### TURN transport and failover
 
 `TURNTransport` accepts `TransportUDP` (default), `TransportTCP` or
 `TransportTLS` (TLS over TCP). Legacy `TURNUDP` still maps true to UDP

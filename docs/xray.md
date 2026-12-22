@@ -1,7 +1,7 @@
 # Xray-core integration decision
 
-The [external outbound](../xray/README.md) pairs Core v1.0.1 with the
-experimental `xray/v0.1.1` Go module. Register it in an embedded Xray-core
+The [external outbound](../xray/README.md) pairs Core v1.1.0 with the
+experimental `xray/v0.1.2` Go module. Register it in an embedded Xray-core
 v26.11.9 instance. Stock JSON alone cannot load it. No issue, patch or PR
 has been sent to XTLS.
 

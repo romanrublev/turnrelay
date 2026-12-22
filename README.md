@@ -13,10 +13,10 @@ signals network handover with `Dialer.Handover` and keeps the same
 `net.PacketConn` while TurnRelay reconnects. Packets can be lost or
 reordered during the switch.
 
-**Core v1.0.1** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
+**Core v1.1.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
-The external Go adapters are [`xray/v0.1.1`](xray/README.md) (experimental)
-and [`singbox/v1.0.1`](singbox/README.md). Register one in your Go host.
+The external Go adapters are [`xray/v0.1.2`](xray/README.md) (experimental)
+and [`singbox/v1.0.2`](singbox/README.md). Register one in your Go host.
 Stock Xray-core and sing-box binaries cannot load these adapters from JSON.
 
 ## Quick start on loopback
@@ -45,10 +45,10 @@ and requires a C compiler for race detection.
 make xray-finalmask
 ```
 
-**In this checkout** you can select UDP, TCP or verified TLS over TCP
-for the client-to-TURN connection and configure [ordered fallback servers](docs/api-v1.md#turn-transport-and-failover-unreleased).
+**With Core v1.1.0** you can select UDP, TCP or verified TLS over TCP
+for the client-to-TURN connection and configure [ordered fallback servers](docs/api-v1.md#turn-transport-and-failover).
 The relay still sends UDP to the peer. Run [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
-to test all three with mKCP. The new options require the local core.
+to test all three with mKCP.
 
 [Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
 
@@ -61,13 +61,13 @@ are experimental and separate from the released Xray adapter.
 Add the core to your module. Pick an optional adapter if you embed an engine.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.0.1
+go get github.com/romanrublev/turnrelay@v1.1.0
 
 # Embedded Xray-core
-go get github.com/romanrublev/turnrelay/xray@v0.1.1
+go get github.com/romanrublev/turnrelay/xray@v0.1.2
 
 # Embedded sing-box
-go get github.com/romanrublev/turnrelay/singbox@v1.0.1
+go get github.com/romanrublev/turnrelay/singbox@v1.0.2
 ```
 
 ## How it works
@@ -86,7 +86,7 @@ flowchart LR
     E --> F["Host application"]
 ```
 
-[Release notes](docs/release-notes-v1.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
+[Release notes](docs/release-notes-v1.1.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
 
 ## Engine support
 
@@ -97,9 +97,8 @@ flowchart LR
 | [sing-box 1.14.10](singbox/README.md) | Outbound registry, lifecycle, fixed-peer UDP and optional exit TCP/UDP | Register the external Go module |
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
-A separate 24-hour run for Core v1.0.1, including the handover fix, has
-started. Results are pending. Independent integration review and external
-deployments of these versions remain unverified.
+No 24-hour soak or WAN comparison of the three TURN transports has been
+completed on Core v1.1.0.
 
 The separate [FinalMask + mKCP experiment](experiments/xray-finalmask/README.md)
 preserved one stream across a [WAN relay restart](experiments/xray-finalmask/WAN.md)
@@ -113,6 +112,7 @@ See the [Xray design note](docs/xray.md) and [Xray discussion #7718](https://git
 make xray                 # embedded Xray and a loopback TURN server
 make check                # core, both adapters, race detector, manifests
 make check-xray-examples  # paired example and FinalMask lab
+make xray-transports      # mKCP across UDP, TCP and TLS relay restarts
 make release-check        # fresh Go hosts using a local file proxy
 ```
 

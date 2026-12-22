@@ -14,10 +14,10 @@ TurnRelay — **встраиваемая библиотека на Go для о�
 переподключается. При переключении пакеты могут потеряться или прийти
 в другом порядке.
 
-**Ядро v1.0.1** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
+**Ядро v1.1.0** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
 
-Внешние адаптеры [`xray/v0.1.1`](xray/README.md) (экспериментальный)
-и [`singbox/v1.0.1`](singbox/README.md) регистрируются в коде приложения
+Внешние адаптеры [`xray/v0.1.2`](xray/README.md) (экспериментальный)
+и [`singbox/v1.0.2`](singbox/README.md) регистрируются в коде приложения
 на Go. В стандартных сборках Xray-core и sing-box подключить их через
 JSON нельзя.
 
@@ -48,11 +48,11 @@ UDP и проверяет ответы в каждом до и после пер
 make xray-finalmask
 ```
 
-**В этой ветке** можно выбрать UDP, TCP или TLS поверх TCP с проверкой
-сертификата для подключения к TURN и [задать резервные серверы](docs/api-v1.md#turn-transport-and-failover-unreleased).
+**В ядре v1.1.0** можно выбрать UDP, TCP или TLS поверх TCP с проверкой
+сертификата для подключения к TURN и [задать резервные серверы](docs/api-v1.md#turn-transport-and-failover).
 От TURN до парного узла пакеты по-прежнему идут по UDP. Команда
 [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
-проверяет все три варианта с mKCP. Для новых параметров нужна локальная версия ядра.
+проверяет все три варианта с mKCP.
 
 [Стенд из двух контейнеров](experiments/xray-finalmask/NODES.md) сравнивает проверку всего пути и таймаут сокета при задержках и потерях пакетов.
 
@@ -65,13 +65,13 @@ FinalMask и автоматическое восстановление пока 
 В своём модуле подключите ядро. Если встраиваете движок, выберите нужный адаптер.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.0.1
+go get github.com/romanrublev/turnrelay@v1.1.0
 
 # Встроенный Xray-core
-go get github.com/romanrublev/turnrelay/xray@v0.1.1
+go get github.com/romanrublev/turnrelay/xray@v0.1.2
 
 # Встроенный sing-box
-go get github.com/romanrublev/turnrelay/singbox@v1.0.1
+go get github.com/romanrublev/turnrelay/singbox@v1.0.2
 ```
 
 ## Как это устроено
@@ -91,7 +91,7 @@ flowchart LR
     E --> F["Приложение"]
 ```
 
-[Описание релиза](docs/release-notes-v1.ru.md) · [История изменений](CHANGELOG.ru.md) · [Матрица проверок](docs/compatibility.md)
+[Описание релиза](docs/release-notes-v1.1.ru.md) · [История изменений](CHANGELOG.ru.md) · [Матрица проверок](docs/compatibility.md)
 
 ## Совместимость
 
@@ -102,10 +102,8 @@ flowchart LR
 | [sing-box 1.14.10](singbox/README.md) | Регистрация и остановка, UDP до заданного узла, TCP и UDP через отдельный exit | Внешний Go-модуль |
 | Mihomo 1.19.35 | Совместная сборка с `adapter/outbound` | Адаптера для передачи данных пока нет |
 
-Для ядра v1.0.1 с исправлением обработки смены сети запущен отдельный
-суточный тест. Итогов пока нет. Проверка с независимым интегратором
-остаётся в планах. Использование этих версий в сторонних проектах
-не подтверждено.
+Для ядра v1.1.0 пока нет результатов суточного теста и сравнения
+трёх транспортов TURN в WAN.
 
 В отдельном [эксперименте FinalMask + mKCP](experiments/xray-finalmask/README.md)
 поток сохранился после [перезапуска TURN через WAN](experiments/xray-finalmask/WAN.md).
@@ -119,6 +117,7 @@ flowchart LR
 make xray                 # локальный TURN и встроенный Xray
 make check                # ядро, оба адаптера, детектор гонок, манифесты
 make check-xray-examples  # пример с двумя узлами и стенд FinalMask
+make xray-transports      # mKCP при перезапусках TURN по UDP, TCP и TLS
 make release-check        # импорт в чистых Go-проектах через локальный прокси
 ```
 

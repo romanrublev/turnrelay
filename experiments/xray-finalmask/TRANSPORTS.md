@@ -2,8 +2,8 @@
 
 The [runner](transports.sh) builds a temporary module with Xray-core
 `900fb489636b` and the local TurnRelay checkout. It leaves the lab's
-`go.mod` and `go.sum` intact. The released Core v1.0.1 lacks the new
-[transport options](../../docs/api-v1.md#turn-transport-and-failover-unreleased).
+`go.mod` and `go.sum` intact. Core v1.1.0 introduced the
+[transport options](../../docs/api-v1.md#turn-transport-and-failover).
 Stock Xray has no JSON registration for this experiment.
 
 ```text

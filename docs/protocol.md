@@ -43,7 +43,7 @@ One allocation per worker, made with pion/turn v5:
   socket. For TLS the client verifies the relay certificate before sending
   TURN messages. A blocked TCP segment can hold up later datagrams on the
   same connection. The relay-to-peer leg remains UDP in all three cases.
-  See [transport selection](api-v1.md#turn-transport-and-failover-unreleased).
+  See [transport selection](api-v1.md#turn-transport-and-failover).
 - `Allocate` with long-term credentials (username and password from the
   provider) and `REQUESTED-ADDRESS-FAMILY` IPv4, or IPv6 when the VPS
   address is IPv6. The reply's relayed address is what the VPS sees as the

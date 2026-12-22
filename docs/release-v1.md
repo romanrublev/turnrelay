@@ -1,13 +1,14 @@
-# TurnRelay Core v1.0.1 release checklist
+# TurnRelay Core v1.1.0 release checklist
 
-[Release notes](release-notes-v1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
+[Release notes](release-notes-v1.1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-The v1.0.1 release covers the Go library. The adapters use separate tags
+The v1.1.0 release covers the Go library. The adapters use separate tags
 and require registration by the host. The release does not imply
 upstream acceptance.
 
-At release, the 24-hour run covered v1.0.0. As of 2026-12-21 23:20 MSK,
-a separate run on v1.0.1 (`27ab590`) was in progress with results pending.
+No 24-hour result is available for v1.1.0. Earlier runs use different
+worker and socket shutdown logic. Run `TRIALS=1 RACE=1 make xray-transports`
+for a separate local check of the UDP, TCP and TLS paths.
 [`TestSoak`](../benchmark_test.go) checks steady loopback echoes without
 calling `Handover`. The [worker tests](../mux/worker_test.go) exercise the
 handover fix. Independent integrator validation and external deployments
@@ -62,7 +63,7 @@ while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-so
 ## Prepare local manifests
 
 [versions.json](../release/versions.json) records the module versions.
-Both adapters require core v1.0.1. Keep [development replacements](migration.md#build-locally)
+Both adapters require core v1.1.0. Keep [development replacements](migration.md#build-locally)
 in the local host. The checks use separate temporary projects without host
 replacements.
 
@@ -105,8 +106,8 @@ Verify the root import first. For each adapter, check the staged manifest,
 remove any development replacement, run `go mod tidy` against the real root,
 review the sums and repeat tests from a clean host before tagging. Verify
 the [versioned imports](migration.md#install-the-release) from fresh Go
-modules after each tag. The three tags are `v1.0.1`, `singbox/v1.0.1` and
-`xray/v0.1.1`.
+modules after each tag. The three tags are `v1.1.0`, `singbox/v1.0.2` and
+`xray/v0.1.2`.
 
 ## Follow-up validation
 
