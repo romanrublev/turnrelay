@@ -27,6 +27,10 @@ jobs:
             experiments/xray-finalmask/go.sum
       - run: make check
       - run: make check-xray-examples
+      - name: Exercise local TURN transports with Xray mKCP
+        run: |
+          TRIALS=1 RACE=1 make xray-transports > "$RUNNER_TEMP/transports.jsonl"
+          python3 -B experiments/xray-finalmask/summarize_transports.py 1 < "$RUNNER_TEMP/transports.jsonl"
       - run: make api-check notices
       - name: Check manifests
         run: git diff --exit-code -- '*.mod' '*.sum'
