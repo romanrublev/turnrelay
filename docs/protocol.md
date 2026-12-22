@@ -37,14 +37,13 @@ before expiry. Provider login belongs to the host.
 
 One allocation per worker, made with pion/turn v5:
 
-- Transport to the relay: a connected UDP socket by default (640 KiB send
-  and receive buffers); TCP (`TURNUDP: false`) dials the same
-  `host:port` over TCP with STUN framing (`turn.NewSTUNConn`). UDP is the
-  recommended transport; the TCP path is slower. With `Config.DialContext`
-  set, the socket is whatever that function returns for `("udp",
-  host:port)` or `("tcp", host:port)`; a UDP conn is driven as a connected
-  PacketConn, and the buffer sizes are applied only when it is a
-  `*net.UDPConn`.
+- The client uses connected UDP by default. Core requests 640 KiB socket
+  buffers for a concrete `*net.UDPConn`. TCP and TLS over TCP use STUN
+  framing (`turn.NewSTUNConn`). The dial hook supplies a raw connected
+  socket. For TLS the client verifies the relay certificate before sending
+  TURN messages. A blocked TCP segment can hold up later datagrams on the
+  same connection. The relay-to-peer leg remains UDP in all three cases.
+  See [transport selection](api-v1.md#turn-transport-and-failover-unreleased).
 - `Allocate` with long-term credentials (username and password from the
   provider) and `REQUESTED-ADDRESS-FAMILY` IPv4, or IPv6 when the VPS
   address is IPv6. The reply's relayed address is what the VPS sees as the
@@ -59,7 +58,8 @@ One allocation per worker, made with pion/turn v5:
   10 s for the lifetime of the allocation.
 - Error classification on Allocate: a typed TURN error 486 is a quota error;
   401, 438 (stale nonce) and a typed 400 are auth errors; anything else is a
-  transport error and only triggers backoff.
+  transport error. A worker tries the next configured route and backs off
+  after a failed cycle. Replacing an allocation preserves the mux session ID.
 
 ## 4. Obfuscation modes (`obfs`)
 

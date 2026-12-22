@@ -48,6 +48,12 @@ UDP и проверяет ответы в каждом до и после пер
 make xray-finalmask
 ```
 
+**В этой ветке** можно выбрать UDP, TCP или TLS поверх TCP с проверкой
+сертификата для подключения к TURN и [задать резервные серверы](docs/api-v1.md#turn-transport-and-failover-unreleased).
+От TURN до парного узла пакеты по-прежнему идут по UDP. Команда
+[`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
+проверяет все три варианта с mKCP. Для новых параметров нужна локальная версия ядра.
+
 [Стенд из двух контейнеров](experiments/xray-finalmask/NODES.md) сравнивает проверку всего пути и таймаут сокета при задержках и потерях пакетов.
 
 См. [сравнение с прямым mKCP и стандартным TURN](experiments/xray-finalmask/RESULTS.md).

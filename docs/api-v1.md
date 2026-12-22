@@ -98,7 +98,7 @@ A nonempty `Password` also enables session authentication in every mode.
 DTLS leaf certificate. Leaving it empty disables pinning. See the
 [security model](../SECURITY.md) for peer verification.
 
-Choose exactly one source of authorized TURN credentials.
+Choose exactly one source of authorized TURN credentials for the primary server.
 
 - **Static**. Leave `Provider` empty or use `ProviderStatic`. Supply
   `TURNServer` as host and nonzero numeric port, plus `TURNUsername` and
@@ -118,12 +118,61 @@ if the host will reuse its backing array. Return or wrap
 `provider.ErrRateLimited` to pause new fetches for that pool. Existing
 usable slots may still serve workers. See `Stats().RefreshPausedUntil`.
 
-`TURNUDP` defaults to true. False selects TCP to TURN only.
+### TURN transport and failover (unreleased)
+
+`TURNTransport` accepts `TransportUDP` (default), `TransportTCP` or
+`TransportTLS` (TLS over TCP). Legacy `TURNUDP` still maps true to UDP
+and false to TCP. Setting both selectors is an error. The fixed peer and
+`Dialer.DialContext` still use UDP. An example with two authorized relays
+and no plaintext fallback follows.
+
+```go
+cfg := turnrelay.Config{
+    Server: peer, ServerFingerprint: pinnedExit, Password: sessionPassword,
+    TURNServer: "turn.example.org:5349", TURNUsername: userA, TURNPassword: passA,
+    TURNTransport: turnrelay.TransportTLS,
+    TURNConnectTimeout: 5 * time.Second,
+    TURNFallbacks: []turnrelay.TURNEndpoint{{
+        Server: "192.0.2.10:5349", Username: userB, Password: passB,
+        Transport: turnrelay.TransportTLS,
+        TLS: &turnrelay.TLSOptions{ServerName: "backup.example.org"},
+    }},
+}
+```
+
+TLS verifies the original relay hostname or IP against the system roots.
+Use `TURNTLS` on the primary and `TLS` on each fallback to override the
+expected name or supply a private `RootCAs` pool in Go. A supplied pool
+replaces the default roots. `New` copies these options and clones the pools.
+TLS settings on a plaintext route are invalid. Relay TLS ends at TURN.
+Keep the exit fingerprint and session authentication configured separately.
+
+Each `TURNFallbacks` entry needs a server, explicit transport and its own
+static credentials. A primary `Fetcher` only supplies the primary route.
+Each worker starts on the primary, moves to the next entry on failed setup,
+lost allocation or `Handover`, and wraps around. A healthy fallback stays
+in use until another transition. A full cycle of failed setups incurs
+backoff. Because the list is cyclic, mixing TLS with UDP or TCP in either
+order requires `AllowInsecureFallback: true`. This also permits a switch
+to plaintext TURN after a certificate error. Leave it off for TLS-only use.
+
+`TURNConnectTimeout` bounds one attempt from credential acquisition through
+TURN allocation. Zero adds a five-second limit with fallbacks and leaves a
+single route under the original context. Negative values are invalid.
+For TCP and TLS, the exit handshake gets a separate budget of the same
+length once a handshake slot becomes available. Without an explicit limit
+or fallbacks, the stream handshake has a 20-second limit. The wrapper can
+time out sooner. Budget separately for the overall `WaitReady`.
+Connection setup deadlines do not govern established allocations.
+`CredSlots` sums slots across routes and `RefreshPausedUntil` reports the
+latest pool pause. Other routes may remain available during that pause.
+
 `Config.DialContext` receives `"udp"` or `"tcp"` and the resolved relay
-IP and port. DNS resolution precedes the hook. Return a connected socket
-and transfer ownership to the session. The UDP socket must preserve
-datagrams. Fetch and dial callbacks must honor cancellation. Hosts can
-share a fetcher across sessions and dials can overlap within one session.
+IP and port. DNS resolution precedes the hook. Return a connected raw socket
+and transfer ownership to the session. Core performs TLS on the TCP socket
+when requested. The UDP socket must preserve datagrams. Fetch and dial
+callbacks must honor cancellation. Hosts can share a fetcher across
+sessions and dials can overlap within one session.
 Make callbacks concurrency-safe. Keep `Logf` fast. Avoid calling Close from worker
 callbacks because it waits for those workers. Keep errors and log arguments
 free of credentials, source IDs and tokens. Logs can include relay addresses.

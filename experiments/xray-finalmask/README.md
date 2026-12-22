@@ -1,7 +1,7 @@
 # Xray UDP FinalMask and mKCP over TurnRelay
 
 This experimental Go module connects independent clients to one mKCP
-listener. Each client owns a TurnRelay Core v1.0.1 session. A change of
+listener. The default fixture gives each client a TurnRelay Core v1.0.1 session. A change of
 TURN allocation can keep the same mKCP stream when the authenticated mux
 session survives. The [loopback results](RESULTS.md) compare that behavior
 with direct mKCP and a standard TURN client.
@@ -17,6 +17,10 @@ with socket silence under delay, loss and short outages. Run
 The [two-host UDP trial](WAN.md) tested one TURN restart on a WAN
 route through a VPN. The [minimal Xray test](testdata/peer-contract/)
 isolates mKCP peer identity without a relay or a TurnRelay dependency.
+
+The [transport experiment](TRANSPORTS.md) uses the local core to compare
+UDP, TCP and verified TLS to TURN. Run `make xray-transports` separately.
+The default module still pins Core v1.0.1.
 
 ## Reproduce
 

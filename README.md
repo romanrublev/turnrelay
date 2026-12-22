@@ -45,6 +45,11 @@ and requires a C compiler for race detection.
 make xray-finalmask
 ```
 
+**In this checkout** you can select UDP, TCP or verified TLS over TCP
+for the client-to-TURN connection and configure [ordered fallback servers](docs/api-v1.md#turn-transport-and-failover-unreleased).
+The relay still sends UDP to the peer. Run [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
+to test all three with mKCP. The new options require the local core.
+
 [Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
 
 [Compare the paths](experiments/xray-finalmask/RESULTS.md) with direct
