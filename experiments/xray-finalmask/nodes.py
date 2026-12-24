@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,13 +40,26 @@ def local_engine():
     return invoke
 
 
-def build(path, docker):
+def build(path, docker, dynamic=False):
     machine = docker("info", "--format", "{{.Architecture}}")
     arch = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}[machine]
-    image = docker("image", "inspect", IMAGE, "--format", "{{.Id}}")
+    images = docker("image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}")
+    matches = [line.split()[1] for line in images.splitlines() if line.startswith(IMAGE + " ")]
+    if len(matches) != 1 or not matches[0].startswith("sha256:"):
+        raise ValueError(f"expected a unique local {IMAGE} image")
+    image = matches[0]
     env = dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
+    source = HERE
+    if dynamic:
+        source = path.parent / "dynamic"
+        source.mkdir()
+        for item in [*HERE.glob("*.go"), HERE / "go.mod", HERE / "go.sum",
+                     HERE / "testdata/providers/provider_nodes_test.go"]:
+            shutil.copyfile(item, source / item.name)
+        subprocess.run(["go", "mod", "edit", f"-replace=github.com/romanrublev/turnrelay={HERE.parents[1]}"],
+                       cwd=source, check=True, env=env)
     subprocess.run(["go", "test", "-mod=readonly", "-c", "-o", str(path), "."],
-                   cwd=HERE, check=True, env=env)
+                   cwd=source, check=True, env=env)
     path.chmod(0o755)
     print(f"linux/{arch} {image} host={platform.system()}", file=sys.stderr)
     return image
@@ -65,7 +79,8 @@ def wait_for(file, container, seconds, docker):
 def run(args, folder):
     binary = folder / "nodes.test"
     docker = local_engine()
-    image = build(binary, docker)
+    dynamic = args.fault == "rotation"
+    image = build(binary, docker, dynamic)
     shared = folder / "state"
     shared.mkdir()
     containers = {}
@@ -88,7 +103,9 @@ def run(args, folder):
             env = [part for key, value in opts.items() for part in ("-e", f"NODE_{key}={value}")]
             command = ["-test.run=^TestNodes$"]
             entrypoint = "/nodes.test"
-            if role == "server":
+            if dynamic:
+                command = ["-test.run=^TestDynamicNodes$"]
+            elif role == "server":
                 # Separate processes keep the exit alive when TURN restarts.
                 entrypoint = "/bin/sh"
                 command = ["-c", """
@@ -160,10 +177,12 @@ def main():
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--delay-ms", type=int, default=30)
     parser.add_argument("--drop-every", type=int, default=50)
-    parser.add_argument("--mode", choices=["path", "legacy"], default="path")
-    parser.add_argument("--fault", choices=["restart", "pause", "none", "keepalive"], default="restart")
+    parser.add_argument("--mode", choices=["path", "legacy", "single"], default="path")
+    parser.add_argument("--fault", choices=["restart", "pause", "none", "keepalive", "rotation"], default="restart")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
+    if (args.mode == "single" and args.fault != "rotation") or (args.mode == "legacy" and args.fault == "rotation"):
+        parser.error("rotation supports path and single, other faults support path and legacy")
     if not 1 <= args.trials <= 100 or not 0 <= args.delay_ms <= 500:
         parser.error("use 1–100 trials and 0–500 ms per direction")
     if args.drop_every != 0 and not 5 <= args.drop_every <= 10000:

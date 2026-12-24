@@ -65,7 +65,7 @@ func run(parent context.Context, out io.Writer) error {
 	password := rand.Text()
 	peer := exit.Addr().(*net.UDPAddr).AddrPort()
 	server, serverMask, err := mask.NewServer(mux.ServerOptions{
-		Password: password, AllocationIdleTimeout: 2 * time.Second,
+		Password: password, SinglePath: true, AllocationIdleTimeout: 2 * time.Second,
 	}, peer)
 	if err != nil {
 		return err

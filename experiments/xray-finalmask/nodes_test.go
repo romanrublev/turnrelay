@@ -127,6 +127,10 @@ func (l *nodeLab) startExit(t *testing.T, trials int) {
 }
 
 func (l *nodeLab) startExitWithPassword(t *testing.T, trials int, password string) {
+	l.startExitWithOptions(t, trials, mux.ServerOptions{Password: password, AllocationIdleTimeout: 5 * time.Second})
+}
+
+func (l *nodeLab) startExitWithOptions(t *testing.T, trials int, opts mux.ServerOptions) {
 	cert, err := selfsign.GenerateSelfSigned()
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +141,7 @@ func (l *nodeLab) startExitWithPassword(t *testing.T, trials int, password strin
 	}
 	t.Cleanup(func() { exit.Close() })
 	l.exit = exit.Addr().(*net.UDPAddr).AddrPort()
-	server, _, err := NewServer(mux.ServerOptions{Password: password, AllocationIdleTimeout: 5 * time.Second}, l.exit)
+	server, _, err := NewServer(opts, l.exit)
 	if err != nil {
 		t.Fatal(err)
 	}
