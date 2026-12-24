@@ -6,7 +6,7 @@ require (
 	github.com/pion/logging v0.2.4
 	github.com/pion/turn/v5 v5.1.4
 	github.com/romanrublev/turnrelay v1.1.0
-	github.com/romanrublev/turnrelay/xray v0.1.2
+	github.com/romanrublev/turnrelay/xray v0.2.0
 	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
 )
 
@@ -63,5 +63,3 @@ require (
 	layeh.com/gopher-luar v1.0.11 // indirect
 	lukechampine.com/blake3 v1.5.3 // indirect
 )
-
-replace github.com/romanrublev/turnrelay/xray => ../../xray
