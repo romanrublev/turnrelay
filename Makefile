@@ -15,10 +15,10 @@ graph:
 	@deps=$$(go list -deps .) || exit 1; \
 	if echo "$$deps" | grep -E '^github.com/(sagernet|xtls|bogdanfinn|xtaci)/'; then echo 'unexpected dependency of core'; exit 1; fi
 
-.PHONY: xray xray-main xray-tip consumers mihomo check-latest check
+.PHONY: xray xray-providers xray-main xray-tip consumers mihomo check-latest check
 xray:
 	cd xray && go vet ./... && go test -race -count=1 ./...
-xray-main xray-tip mihomo:
+xray-providers xray-main xray-tip mihomo:
 	bash test/compat/check.sh $@
 consumers:
 	python3 test/compat/consumer.py

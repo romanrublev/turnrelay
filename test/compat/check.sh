@@ -14,6 +14,7 @@ check_xray() (
     cd "$tmp/$src"
     if [[ $src == xray ]]; then
         cp -R "$root/xray/." .
+        cp "$root/test/compat/testdata/xray_renewal_test.go" .
         go mod edit -replace="$module=$root"
     else
         cp -R "$root/experiments/xray-finalmask/." .
@@ -30,6 +31,10 @@ check_xray() (
 )
 
 case "${1:-}" in
+  xray-providers)
+    version=$(cd "$root/xray" && go list -mod=readonly -m -f '{{.Version}}' "$xray")
+    check_xray xray "$version"
+    ;;
   xray-main)
     check_xray xray v1.260327.1-0.20261221023941-900fb489636b
     ;;
@@ -66,5 +71,5 @@ GO
     go list -m github.com/sagernet/sing-box
     go test -race -count=1 "$module/singbox"
     ;;
-  *) echo 'expected xray-main, xray-tip, latest-sing-box or mihomo' >&2; exit 2 ;;
+  *) echo 'expected xray-providers, xray-main, xray-tip, latest-sing-box or mihomo' >&2; exit 2 ;;
 esac
