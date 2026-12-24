@@ -50,9 +50,10 @@ for the client-to-TURN connection and configure [ordered fallback servers](docs/
 The relay still sends UDP to the peer. Run [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
 to test all three with mKCP.
 
-**Unreleased.** [Temporary TURN credentials](docs/providers.md) can renew
-during an embedded session. Run `make xray-providers` to check a UDP flow
-before and after renewal on two local TURN servers.
+**Unreleased.** [Fetch temporary TURN credentials over HTTPS](docs/providers.md#obtain-credentials-over-https)
+or use [an existing WebRTC issuer](docs/providers.md#adapt-an-existing-webrtc-issuer).
+Run `make xray-providers` to test an Xray UDP flow through a local HTTPS
+issuer and two TURN servers before and after renewal.
 
 [Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
 

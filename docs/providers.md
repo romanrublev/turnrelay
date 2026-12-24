@@ -10,6 +10,102 @@ manager selects the callback by name and Core renews the TURN allocation.
 This checkout includes no VK Calls login or call-link exchange. A stock
 Xray or sing-box binary cannot load a Go callback from JSON.
 
+## Obtain credentials over HTTPS
+
+Use `provider/httpturn` for a credential service you control. The optional
+package ships with Core and uses the Go standard library. In the example
+below the host supplies the endpoint, token and authorized relay addresses.
+Use a separate fetcher for each issuer. Pass the resulting callbacks to
+[config](#configure-two-sources) below.
+
+```go
+package host
+
+import (
+    "github.com/romanrublev/turnrelay/provider"
+    "github.com/romanrublev/turnrelay/provider/httpturn"
+)
+
+func issuer(endpoint, token string, allowed []string) (provider.Fetcher, error) {
+    return httpturn.New(httpturn.Options{
+        Endpoint:      endpoint,
+        BearerToken:   token,
+        AllowedRelays: allowed,
+    })
+}
+```
+
+The client sends a GET to the configured HTTPS URL. It sends a bearer
+token only when configured and keeps the source ID local. A successful
+issuer returns HTTP 200 and a JSON object up to 64 KiB.
+
+```json
+{
+  "username": "temporary-user",
+  "password": "example-only",
+  "relays": ["turn.example.org:5349"],
+  "ttl": 300
+}
+```
+
+- Send exactly one lifetime field. Use `expires_at` for an absolute RFC 3339
+  timestamp or `ttl` for positive integer seconds counted from request start.
+  Return a fresh lease on each request and set `Cache-Control: no-store`.
+  Repeating a cached relative TTL would incorrectly extend its lifetime.
+- Every relay must be an exact entry in `AllowedRelays`. Use the same
+  spelling and port in both places. The host still controls DNS and the
+  network destinations those names may resolve to. Configure the TURN
+  transport independently. HTTPS protects the request to the issuer.
+- Redirects are rejected. The request deadline is the earliest of ten
+  seconds, a shorter supplied client timeout and the caller deadline.
+  `Options.Client` supplies the transport, including any custom trust roots.
+  Supply only a trusted transport. The cookie jar is ignored.
+- An HTTP 429 becomes `provider.ErrRateLimited`. Other unsuccessful HTTP
+  statuses become `provider.ErrFetch`. Malformed or unauthorized results
+  produce `provider.ErrInvalidCredential`. Errors omit bodies and tokens.
+
+## Adapt an existing WebRTC issuer
+
+A trusted application may already receive an ICE server with `username`,
+`credential` and an array of `urls`. Have the application verify the issuer,
+authorize the endpoints and supply an expiry on every request. This example
+adapts an application callback for a TLS route.
+
+```go
+package host
+
+import (
+    "context"
+    "time"
+
+    "github.com/romanrublev/turnrelay"
+    "github.com/romanrublev/turnrelay/provider"
+    "github.com/romanrublev/turnrelay/provider/ice"
+)
+
+func iceTLS(issue func(context.Context, string) (ice.Server, time.Time, error)) provider.Fetcher {
+    return func(ctx context.Context, id string) (provider.Credential, error) {
+        server, expires, err := issue(ctx, id)
+        if err != nil {
+            return provider.Credential{}, err
+        }
+        return server.ForTransport(turnrelay.TransportTLS, expires)
+    }
+}
+```
+
+| Supported URI | Client transport | Default port |
+| --- | --- | --- |
+| `turn:host` or `turn:host?transport=udp` | UDP | 3478 |
+| `turn:host?transport=tcp` | TCP | 3478 |
+| `turns:host` or `turns:host?transport=tcp` | TLS over TCP | 5349 |
+
+These are the supported forms of [RFC 7065](https://www.rfc-editor.org/rfc/rfc7065#section-3).
+An explicit port overrides the default. Bracket IPv6 literals. The converter
+skips STUN, malformed URLs and other transports, removes duplicate addresses
+and rejects an empty selection. Core checks `RequiredTransport` before dialing.
+See [VK Calls and the v0.7.0-beta migration](vk-calls.md).
+
 ## Configure two sources
 
 In a separate Go host module, point Core at this checkout. Add the second
@@ -75,8 +171,9 @@ return provider.Credential{
   DNS policy and credential storage remain with the host.
 - Share the manager across sessions to serialize requests per source.
   It copies the source map and relay lists, sets `Link` to the ID, and
-  leaves credential caching to the route pools. It replaces arbitrary callback
-  errors with `provider.ErrFetch`. Never log tokens or passwords in callbacks.
+  leaves credential caching to the route pools. It preserves invalid-credential
+  and rate-limit errors and replaces arbitrary callback errors with
+  `provider.ErrFetch`. Never log tokens or passwords in callbacks.
 - Return or wrap `provider.ErrRateLimited` to pause that source for one
   minute across the manager. Core also pauses new fetches in the affected
   pool. Separate routes have separate pools. Listing more primary IDs in
@@ -91,8 +188,11 @@ leaves the old allocation available until expiry at 12:05 or earlier path
 loss. The worker then tries the next configured route. A healthy backup
 stays active until another transition.
 
-Allow for the pool's usual 3–6 seconds between fetches, issuer latency and
-connection setup. The refresh context ends by the old expiry. Give the
+Ordinary fetches use a default 3–6 second interval. Scheduled renewal
+uses a one-second minimum interval by default. Explicit pool intervals
+and rate limits still apply. Allow enough time for the request and setup.
+The new expiry must advance beyond the old one when renewing a due
+temporary credential. The refresh context ends by the old expiry. Give the
 issuer its own shorter request deadline when needed. Closing the session
 cancels the request and waits for callbacks to return.
 
@@ -105,7 +205,7 @@ paired node's idle limits. Verify a fresh application reply after recovery.
 **Xray.** Pass the configuration above to the [Go handler](../xray/README.md#register-a-handler)
 that calls `turnrelay.OpenPacket(flow, cfg)`. Each UDP flow has a separate
 session. Run `make xray-providers` from this checkout to test a real embedded
-Xray flow against two loopback TURN servers with the pinned Xray version.
+Xray flow through a local HTTPS issuer and two loopback TURN servers with the pinned Xray version.
 
 **sing-box.** In the [Go registry example](../singbox/README.md), call
 `singbox.RegisterOutboundWithFetcher(registry, m.Fetch)` with your manager.

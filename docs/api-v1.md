@@ -13,6 +13,7 @@ their lifetime. The TURN server relays packets to a compatible paired node.
 | Import relative to the module | Supported use |
 | --- | --- |
 | Root, `provider`, `provider/static` | Host API for fixed-peer sessions, credential callbacks and the static fetcher. Use keyed struct literals to allow new optional fields. |
+| `provider/httpturn`, `provider/ice` (unreleased) | [HTTPS issuer and ICE server adapters](providers.md). A nonempty `Credential.RequiredTransport` restricts the route to that transport. |
 | `obfs.Mode`, `mux.ErrDatagramSize`, `mux.ErrReservedFrame` | Part of the host contract through the root mode alias and observable write errors. Compare errors with `errors.Is`. |
 | Other `obfs` and `mux` exports, `relay`, `credpool`, `exit` | Low-level APIs for peer implementations and custom transports. Direct callers own composition, authentication, lifetime and resource limits. The optional exit API uses sing metadata and has its own limits. |
 | `obfs/obfstest`, `relay/turntest` | Loopback fixtures for tests only. Their exported declarations have the same compatibility protection. Keep them out of production hosts. |
@@ -111,7 +112,9 @@ Choose exactly one source of authorized TURN credentials for the primary server.
   failover or a call per ID.
 
 **Unreleased.** [The provider manager](providers.md) validates basic fields,
-copies the relay list and redacts callback errors. A direct callback still
+copies the relay list and redacts callback errors. `Credential.Validate`
+checks structure and freshness. `provider.ValidateRelay` accepts DNS hosts,
+IPv4 and bracketed IPv6 with a nonzero port. A direct callback still
 owns validation of credential contents.
 Validate the username, password and a nonempty list of authorized, usable
 `host:port` endpoints before returning a `provider.Credential`. Set `Link`

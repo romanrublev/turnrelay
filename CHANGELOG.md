@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Added `provider/httpturn` for trusted HTTPS issuers and `provider/ice`
+  for issued WebRTC server lists. Core checks `Credential.RequiredTransport`
+  before connecting. Scheduled renewals reject repeated expiry timestamps.
+
 - Added [named credential sources](docs/providers.md), optional renewal with
   `Credential.ExpiresAt` and ordered failover via `TURNEndpoint.Source`.
   Use keyed literals for both structs.

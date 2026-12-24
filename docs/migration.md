@@ -101,6 +101,10 @@ fetcher must honor cancellation and omit secrets from errors. Return
 `provider.ErrRateLimited` to pause refresh attempts. A network change can
 be reported via `Handover`.
 
+**Unreleased.** For temporary credentials, see [HTTPS and WebRTC
+sources](providers.md). [Migrating from VK Calls](vk-calls.md) describes the
+boundary between call authentication and TURN credentials.
+
 ## TCP setup and cancellation
 
 The optional exit client now honors cancellation while waiting for a setup

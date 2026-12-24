@@ -54,10 +54,11 @@ make xray-finalmask
 [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
 проверяет все три варианта с mKCP.
 
-**В разработке.** Ядро умеет [обновлять временные реквизиты TURN](docs/providers.md)
-в открытой сессии. Приложение само получает их у провайдера. Команда
-`make xray-providers` проверяет передачу данных через Xray до и после
-обновления на двух локальных TURN-серверах.
+**В разработке.** Ядро получает [временные реквизиты TURN по HTTPS](docs/providers.md#obtain-credentials-over-https)
+или принимает [данные ICE от приложения WebRTC](docs/providers.md#adapt-an-existing-webrtc-issuer).
+Команда `make xray-providers` проверяет один UDP-поток Xray до и после
+обновления реквизитов на двух локальных TURN-серверах. Вход по ссылке
+на звонок из версии 0.x [разобран отдельно](docs/vk-calls.md).
 
 [Стенд из двух контейнеров](experiments/xray-finalmask/NODES.md) сравнивает проверку всего пути и таймаут сокета при задержках и потерях пакетов.
 

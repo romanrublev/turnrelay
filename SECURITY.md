@@ -17,6 +17,10 @@ policy, credentials, DNS, routes, resource budgets and endpoint identity.
   application traffic. Keep end-to-end protections where required. The
   sing-box exit profile requires a password and a 64-digit hexadecimal pin.
   Keep `AllowPrivate` disabled and enforce your own outbound policy.
+- For [dynamic providers](docs/providers.md), choose the HTTPS issuer and
+  relay allowlist in trusted application code. Keep bearer tokens out of
+  URLs. Restrict resolved destinations in the dialer. The ICE adapter
+  expects the application to authorize the supplied URLs.
 - Keep host-specific secrets out of callbacks, errors, traces and statistics.
   Limit concurrent sessions, workers and UDP associations in the host.
   Use deadlines. Close sockets and cancel contexts on shutdown.
