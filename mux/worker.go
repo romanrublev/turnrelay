@@ -20,6 +20,7 @@ import (
 var errWriteStalled = errors.New("mux: relay stopped accepting writes")
 
 // Renew on the current route. A path change moves to the next route.
+var errLeaseExpired = errors.New("mux: TURN credential expired")
 var errRenewed = errors.New("mux: fresh TURN credentials ready")
 var errHandover = errors.New("mux: path changed, re-establishing")
 
@@ -51,6 +52,11 @@ func (w *worker) run(ctx context.Context) {
 		index = (index + 1) % count
 		if reached {
 			failed, backoff = 0, 0
+			// There are no concurrent handovers to spread for one worker.
+			// Skip jitter only for a planned switch to a different route.
+			if err == errLeaseExpired && count > 1 && w.pool.o.Workers == 1 {
+				continue
+			}
 		} else {
 			failed++
 		}
@@ -381,6 +387,9 @@ func (w *worker) once(ctx context.Context, index int) (reached bool, err error) 
 	cancel()
 	_ = conn.SetReadDeadline(time.Now())
 	if ctx.Err() != nil {
+		if expiry := lease.Cred.ExpiresAt; ctx.Err() == context.DeadlineExceeded && !expiry.IsZero() && !time.Now().Before(expiry) {
+			return reached, errLeaseExpired
+		}
 		return reached, nil
 	}
 	if err == nil {
