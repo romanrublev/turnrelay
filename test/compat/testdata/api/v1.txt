@@ -206,6 +206,7 @@ func (*Server).Handle(ctx context.Context, conn net.Conn) error
 func (*Server).PacketConn() net.PacketConn
 type ServerOptions struct (comparable=false)
   Password string
+  SinglePath bool
   AllocationIdleTimeout time.Duration
   ZombieAfter time.Duration
   UplinkQueue int

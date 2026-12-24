@@ -25,6 +25,10 @@ type ServerOptions struct {
 	// Password is required: an allocation must present a valid auth frame
 	// after its hello or it is closed.
 	Password string
+	// SinglePath retires a session's previous allocation when a newer
+	// Handle authenticates. Enable only if every client uses one worker.
+	// The default stripes downlink packets over all live allocations.
+	SinglePath bool
 	// AllocationIdleTimeout closes an authenticated allocation after this
 	// long without an inbound frame, including probes. Defaults to 90s.
 	AllocationIdleTimeout time.Duration
@@ -67,7 +71,9 @@ type serverSession struct {
 	// timestamp it produces as one consistent snapshot, which two
 	// independent atomics cannot guarantee across a preemption.
 	live     int
-	lastLive int64 // unix nanos when live last dropped to zero
+	lastLive int64  // unix nanos when live last dropped to zero
+	latest   uint64 // newest authenticated Handle admission for SinglePath
+	retire   context.CancelFunc
 }
 
 // Server is the server-side twin of Pool: it takes allocation conns (one per
@@ -82,6 +88,7 @@ type Server struct {
 	lifetime context.Context
 	stop     context.CancelFunc
 	handlers sync.WaitGroup
+	admitted uint64
 	once     sync.Once
 }
 
@@ -108,7 +115,7 @@ func (s *Server) Close() error {
 	return nil
 }
 
-func (s *Server) join(addr SessionAddr) *serverSession {
+func (s *Server) join(addr SessionAddr, admission uint64, retire context.CancelFunc) *serverSession {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[addr]
@@ -116,6 +123,15 @@ func (s *Server) join(addr SessionAddr) *serverSession {
 		sess = &serverSession{addr: addr, down: make(chan []byte, s.o.DownlinkQueue)}
 		s.sessions[addr] = sess
 		s.o.Logf("mux: session %s opened", addr)
+	}
+	if s.o.SinglePath {
+		if admission <= sess.latest {
+			return nil
+		}
+		if sess.retire != nil {
+			sess.retire()
+		}
+		sess.latest, sess.retire = admission, retire
 	}
 	sess.live++
 	return sess
@@ -125,6 +141,7 @@ func (s *Server) leave(sess *serverSession) {
 	s.mu.Lock()
 	sess.live--
 	if sess.live == 0 {
+		sess.retire = nil
 		sess.lastLive = time.Now().UnixNano()
 	}
 	s.mu.Unlock()
@@ -168,6 +185,10 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 		return net.ErrClosed
 	}
 	s.handlers.Add(1)
+	// Order admissions before reading either frame. An older, slow
+	// authentication must never displace a newer authenticated path.
+	s.admitted++
+	admission := s.admitted
 	s.mu.Unlock()
 	defer s.handlers.Done()
 	defer conn.Close()
@@ -204,7 +225,13 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) error {
 	// Handle owns the connection and releases its source on return.
 	idle := time.AfterFunc(s.o.AllocationIdleTimeout, cancel)
 	defer idle.Stop()
-	sess := s.join(SessionAddr(session))
+	if err := wctx.Err(); err != nil {
+		return err
+	}
+	sess := s.join(SessionAddr(session), admission, cancel)
+	if sess == nil {
+		return net.ErrClosed
+	}
 	defer s.leave(sess)
 	errCh := make(chan error, 2)
 

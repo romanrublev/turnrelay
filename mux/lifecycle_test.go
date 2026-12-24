@@ -11,7 +11,7 @@ func TestServerCloseDiscardsSessionsAndRejectsQueuedIO(t *testing.T) {
 	s := NewServer(ServerOptions{Password: "pw"})
 	pc := s.PacketConn()
 	addr := SessionAddr{1}
-	sess := s.join(addr)
+	sess := s.join(addr, 1, nil)
 	s.leave(sess) // still addressable during the handover grace period
 	s.up <- serverPacket{b: []byte("up"), addr: addr}
 	if _, err := pc.WriteTo([]byte("down"), addr); err != nil {
