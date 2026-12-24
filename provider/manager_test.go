@@ -132,3 +132,18 @@ func TestRefreshAt(t *testing.T) {
 		t.Fatal("static credential scheduled for renewal")
 	}
 }
+
+func TestManagerInvalidResultIsRedacted(t *testing.T) {
+	m, err := NewManager(map[string]Fetcher{
+		"one": func(context.Context, string) (Credential, error) {
+			return goodCredential(), fmt.Errorf("private response: %w", ErrInvalidCredential)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.Fetch(t.Context(), "one")
+	if err != ErrInvalidCredential || got.Password != "" {
+		t.Fatal("manager should preserve only the error category")
+	}
+}

@@ -3,9 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
-	"net"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -74,33 +72,19 @@ func (m *Manager) Fetch(ctx context.Context, id string) (Credential, error) {
 	if ctx.Err() != nil {
 		return Credential{}, ctx.Err()
 	}
+	if errors.Is(err, ErrInvalidCredential) {
+		return Credential{}, ErrInvalidCredential
+	}
 	if err != nil {
 		return Credential{}, ErrFetch
 	}
 	if c.FetchedAt.IsZero() {
 		c.FetchedAt = now
 	}
-	if !valid(c, now) {
+	if c.Validate(now) != nil {
 		return Credential{}, ErrInvalidCredential
 	}
 	c.Link = id
 	c.Relays = slices.Clone(c.Relays)
 	return c, nil
-}
-
-func valid(c Credential, now time.Time) bool {
-	if c.Username == "" || c.Password == "" || len(c.Relays) == 0 || c.FetchedAt.After(now) {
-		return false
-	}
-	if at := c.RefreshAt(); !at.IsZero() && !now.Before(at) {
-		return false
-	}
-	for _, addr := range c.Relays {
-		host, port, err := net.SplitHostPort(addr)
-		n, parseErr := strconv.ParseUint(port, 10, 16)
-		if err != nil || parseErr != nil || n == 0 || host == "" || strings.ContainsAny(host, "/@?# \t\r\n") {
-			return false
-		}
-	}
-	return true
 }

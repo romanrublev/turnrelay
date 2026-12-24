@@ -286,6 +286,7 @@ type Credential struct (comparable=false)
   ExpiresAt time.Time
 func (Credential).RefreshAt() time.Time
 func (Credential).Relay(i int) string
+func (Credential).Validate(now time.Time) error
 var ErrFetch error
 var ErrInvalidCredential error
 var ErrRateLimited error
@@ -294,6 +295,7 @@ type Fetcher func(ctx context.Context, link string) (Credential, error)
 type Manager struct (comparable=false)
 func (*Manager).Fetch(ctx context.Context, id string) (Credential, error)
 func NewManager(sources map[string]Fetcher) (*Manager, error)
+func ValidateRelay(addr string) error
 
 package github.com/romanrublev/turnrelay/provider/static static
 func New(server string, username string, password string) github.com/romanrublev/turnrelay/provider.Fetcher
