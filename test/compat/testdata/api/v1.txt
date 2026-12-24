@@ -284,6 +284,7 @@ type Credential struct (comparable=false)
   Link string
   FetchedAt time.Time
   ExpiresAt time.Time
+  RequiredTransport string
 func (Credential).RefreshAt() time.Time
 func (Credential).Relay(i int) string
 func (Credential).Validate(now time.Time) error
@@ -304,6 +305,13 @@ type Options struct (comparable=false)
   BearerToken string
   Client *net/http.Client
   AllowedRelays []string
+
+package github.com/romanrublev/turnrelay/provider/ice ice
+type Server struct (comparable=false)
+  Username string "json:\"username\""
+  Credential string "json:\"credential\""
+  URLs []string "json:\"urls\""
+func (Server).ForTransport(transport github.com/romanrublev/turnrelay/relay.Transport, expiresAt time.Time) (github.com/romanrublev/turnrelay/provider.Credential, error)
 
 package github.com/romanrublev/turnrelay/provider/static static
 func New(server string, username string, password string) github.com/romanrublev/turnrelay/provider.Fetcher

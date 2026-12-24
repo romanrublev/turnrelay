@@ -14,6 +14,11 @@ func (c Credential) Validate(now time.Time) error {
 	if strings.TrimSpace(c.Username) == "" || strings.TrimSpace(c.Password) == "" || len(c.Relays) == 0 || c.FetchedAt.After(now) {
 		return ErrInvalidCredential
 	}
+	switch c.RequiredTransport {
+	case "", "udp", "tcp", "tls":
+	default:
+		return ErrInvalidCredential
+	}
 	if at := c.RefreshAt(); !at.IsZero() && !now.Before(at) {
 		return ErrInvalidCredential
 	}

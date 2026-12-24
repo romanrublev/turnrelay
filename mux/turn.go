@@ -86,6 +86,11 @@ func (w *worker) allocate(ctx context.Context, route TURNRoute) (*credpool.Lease
 	if err != nil {
 		return nil, nil, err
 	}
+	// Do not send a secure TURN URI's credentials over a plaintext route.
+	if required := lease.Cred.RequiredTransport; required != "" && required != string(route.Transport) {
+		route.Creds.Release(lease)
+		return nil, nil, errors.New("mux: credential requires a different TURN transport")
+	}
 	if expiry := lease.Cred.ExpiresAt; !expiry.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, expiry)

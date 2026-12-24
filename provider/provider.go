@@ -15,6 +15,9 @@ type Credential struct {
 	FetchedAt time.Time
 	// ExpiresAt opts into automatic renewal. Zero keeps the legacy cache policy.
 	ExpiresAt time.Time
+	// RequiredTransport binds a credential to "udp", "tcp" or "tls".
+	// Empty leaves the choice to the configured route.
+	RequiredTransport string
 }
 
 // RefreshAt leaves ten percent of the issued lifetime, up to one minute,
