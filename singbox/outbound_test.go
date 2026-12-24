@@ -14,6 +14,7 @@ import (
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs"
 	"github.com/romanrublev/turnrelay/obfs/obfstest"
+	"github.com/romanrublev/turnrelay/provider"
 	"github.com/romanrublev/turnrelay/relay/turntest"
 	turnrelaybox "github.com/romanrublev/turnrelay/singbox"
 
@@ -81,21 +82,36 @@ func startOutbound(t *testing.T, ob adapter.Outbound) *adapter.Scope {
 }
 
 func TestRegisterAndDialThroughOutbound(t *testing.T) {
+	for _, mode := range []string{"static", "host"} {
+		t.Run(mode, func(t *testing.T) { checkRegisteredOutbound(t, mode) })
+	}
+}
+
+func checkRegisteredOutbound(t *testing.T, mode string) {
 	ts := turntest.Start(t)
 	vps := echoVPS(t)
 	serverAP := netip.MustParseAddrPort(vps.Addr().String())
 
 	registry := outbound.NewRegistry()
-	turnrelaybox.RegisterOutbound(registry)
-
 	options := turnrelaybox.TurnrelayOutboundOptions{
 		ServerOptions: option.ServerOptions{Server: serverAP.Addr().String(), ServerPort: serverAP.Port()},
-		Provider:      "static",
+		Provider:      mode,
 		TURNServer:    ts.Addr(),
 		TURNUsername:  ts.Username,
 		TURNPassword:  ts.Password,
 		Connections:   3,
 		Mode:          "srtp",
+	}
+	if mode == "host" {
+		options.TURNServer, options.TURNUsername, options.TURNPassword = "", "", ""
+		turnrelaybox.RegisterOutboundWithFetcher(registry, func(ctx context.Context, id string) (provider.Credential, error) {
+			if id != "relay" {
+				return provider.Credential{}, errors.New("unexpected source")
+			}
+			return provider.Credential{Username: ts.Username, Password: ts.Password, Relays: []string{ts.Addr()}}, nil
+		})
+	} else {
+		turnrelaybox.RegisterOutbound(registry)
 	}
 	ctx := context.Background()
 	ob, err := registry.CreateOutbound(ctx, nil, log.NewNOPFactory().Logger(), "relay", turnrelaybox.TypeTurnrelay, &options)
@@ -289,5 +305,29 @@ func TestExitModeRequiresPassword(t *testing.T) {
 	options.Password = "pw"
 	if _, err := registry.CreateOutbound(context.Background(), nil, log.NewNOPFactory().Logger(), "relay", turnrelaybox.TypeTurnrelay, &options); err == nil {
 		t.Fatal("unknown server_type accepted")
+	}
+}
+
+func TestHostProviderRequiresExplicitRegistration(t *testing.T) {
+	options := turnrelaybox.TurnrelayOutboundOptions{
+		ServerOptions: option.ServerOptions{Server: "192.0.2.10", ServerPort: 56004},
+		Provider:      "host",
+	}
+	registry := outbound.NewRegistry()
+	turnrelaybox.RegisterOutbound(registry)
+	if _, err := registry.CreateOutbound(t.Context(), nil, nil, "relay", turnrelaybox.TypeTurnrelay, &options); err == nil {
+		t.Fatal("host credentials enabled by default")
+	}
+	registry = outbound.NewRegistry()
+	turnrelaybox.RegisterOutboundWithFetcher(registry, func(context.Context, string) (provider.Credential, error) {
+		t.Fatal("fetch during validation")
+		return provider.Credential{}, nil
+	})
+	if _, err := registry.CreateOutbound(t.Context(), nil, nil, "", turnrelaybox.TypeTurnrelay, &options); err == nil {
+		t.Fatal("missing source tag")
+	}
+	options.TURNPassword = "ambiguous"
+	if _, err := registry.CreateOutbound(t.Context(), nil, nil, "relay", turnrelaybox.TypeTurnrelay, &options); err == nil {
+		t.Fatal("accepted static and host credentials")
 	}
 }

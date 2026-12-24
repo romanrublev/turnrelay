@@ -11,6 +11,7 @@ import (
 
 	"github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/exit"
+	"github.com/romanrublev/turnrelay/provider"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
@@ -58,6 +59,10 @@ type Outbound struct {
 // NewOutbound builds the outbound from its JSON options. The credential pool
 // is created here but only started in Start.
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options TurnrelayOutboundOptions) (adapter.Outbound, error) {
+	return newOutbound(ctx, logger, tag, options, nil)
+}
+
+func newOutbound(ctx context.Context, logger log.ContextLogger, tag string, options TurnrelayOutboundOptions, fetch provider.Fetcher) (adapter.Outbound, error) {
 	serverType := options.ServerType
 	if serverType == "" {
 		serverType = ServerTypeWireGuard
@@ -73,9 +78,20 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	default:
 		return nil, E.New("turnrelay: unknown server_type ", serverType)
 	}
+	host := options.Provider == "host"
+	if host {
+		if fetch == nil || tag == "" {
+			return nil, E.New("turnrelay: host provider requires a registered fetcher and outbound tag")
+		}
+		options.Provider = ""
+	}
 	cfg, err := options.toConfig()
 	if err != nil {
 		return nil, err
+	}
+	if host {
+		cfg.Sources = []string{tag}
+		cfg.Fetcher = fetch
 	}
 	hook, err := dialHook(ctx, options.DialerOptions)
 	if err != nil {

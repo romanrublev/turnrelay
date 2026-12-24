@@ -2,6 +2,7 @@ package xray_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/obfs/obfstest"
+	"github.com/romanrublev/turnrelay/provider"
 	"github.com/romanrublev/turnrelay/relay/turntest"
 	xnet "github.com/xtls/xray-core/common/net"
 )
@@ -38,7 +40,23 @@ func sendToPeer(t *testing.T, c net.Conn, pipe net.PacketConn, msg string) net.A
 }
 
 func TestTurnRelay(t *testing.T) {
+	for _, mode := range []string{"static", "host"} {
+		t.Run(mode, func(t *testing.T) { checkTurnRelay(t, mode) })
+	}
+}
+
+func checkTurnRelay(t *testing.T, mode string) {
 	relay, peer, cfg := pairedRelay(t)
+	if mode == "host" {
+		cfg.TURNServer, cfg.TURNUsername, cfg.TURNPassword = "", "", ""
+		cfg.Sources = []string{"paired"}
+		cfg.Fetcher = func(ctx context.Context, id string) (provider.Credential, error) {
+			if id != "paired" {
+				return provider.Credential{}, errors.New("unexpected source")
+			}
+			return provider.Credential{Username: relay.Username, Password: relay.Password, Relays: []string{relay.Addr()}}, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	server := mux.NewServer(mux.ServerOptions{Password: cfg.Password})

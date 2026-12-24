@@ -58,6 +58,7 @@ type TURNEndpoint struct (comparable=true)
   Password string "json:\"password\""
   Transport TURNTransport "json:\"transport\""
   TLS *TLSOptions "json:\"tls,omitempty\""
+  Source string "json:\"source,omitempty\""
 type TURNTransport = github.com/romanrublev/turnrelay/relay.Transport
 const TransportTCP github.com/romanrublev/turnrelay/relay.Transport = "tcp"
 const TransportTLS github.com/romanrublev/turnrelay/relay.Transport = "tls"
@@ -87,6 +88,7 @@ type Pool struct (comparable=false)
 func (*Pool).Acquire(ctx context.Context, worker int) (*Lease, error)
 func (*Pool).Failed(l *Lease, err error)
 func (*Pool).FailedRelay(l *Lease)
+func (*Pool).Refresh(ctx context.Context, l *Lease) error
 func (*Pool).Release(l *Lease)
 func (*Pool).Stats() Stats
 type Stats struct (comparable=true)
@@ -281,9 +283,17 @@ type Credential struct (comparable=false)
   Relays []string
   Link string
   FetchedAt time.Time
+  ExpiresAt time.Time
+func (Credential).RefreshAt() time.Time
 func (Credential).Relay(i int) string
+var ErrFetch error
+var ErrInvalidCredential error
 var ErrRateLimited error
+var ErrUnknownSource error
 type Fetcher func(ctx context.Context, link string) (Credential, error)
+type Manager struct (comparable=false)
+func (*Manager).Fetch(ctx context.Context, id string) (Credential, error)
+func NewManager(sources map[string]Fetcher) (*Manager, error)
 
 package github.com/romanrublev/turnrelay/provider/static static
 func New(server string, username string, password string) github.com/romanrublev/turnrelay/provider.Fetcher
@@ -349,6 +359,7 @@ func (*Outbound).DialContext(ctx context.Context, network string, destination gi
 func (*Outbound).ListenPacket(ctx context.Context, destination github.com/sagernet/sing/common/metadata.Socksaddr) (net.PacketConn, error)
 func (*Outbound).Start(stage github.com/sagernet/sing-box/adapter.StartStage, scope *github.com/sagernet/sing-box/adapter.Scope) error
 func RegisterOutbound(registry *github.com/sagernet/sing-box/adapter/outbound.Registry)
+func RegisterOutboundWithFetcher(registry *github.com/sagernet/sing-box/adapter/outbound.Registry, fetch github.com/romanrublev/turnrelay/provider.Fetcher)
 const ServerTypeExit untyped string = "exit"
 const ServerTypeWireGuard untyped string = "wireguard"
 type TurnrelayOutboundOptions struct (comparable=false)
