@@ -1,6 +1,5 @@
 {
   "core": "v1.2.0",
   "xray": "v0.2.1",
-  "singbox": "v1.1.0",
-  "adapter_core": "v1.1.0"
+  "singbox": "v1.1.0"
 }

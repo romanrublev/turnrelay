@@ -3,7 +3,7 @@ module github.com/romanrublev/turnrelay/xray
 go 1.27.0
 
 require (
-	github.com/romanrublev/turnrelay v1.1.0
+	github.com/romanrublev/turnrelay v1.2.0
 	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
 )
 
