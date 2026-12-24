@@ -1,8 +1,8 @@
 # Changing the TURN transport under one Xray mKCP stream
 
 The [runner](transports.sh) builds a temporary module with Xray-core
-`900fb489636b` and the local TurnRelay checkout. It leaves the lab's
-`go.mod` and `go.sum` intact. Core v1.1.0 introduced the
+v26.12.22 (`cb0b20ee851d`) and the local TurnRelay checkout. It leaves
+the lab's `go.mod` and `go.sum` intact. Core v1.1.0 introduced the
 [transport options](../../docs/api-v1.md#turn-transport-and-failover).
 Stock Xray has no JSON registration for this experiment.
 
@@ -39,10 +39,18 @@ It can request handover after four seconds without end-to-end replies.
 A TCP stream error can trigger earlier recovery. The test sends application
 traffic through the outage without calling `Handover` from the test driver.
 
+## Loopback compatibility
+
+With Xray-core v26.12.22 on macOS arm64 (Go 1.27.2), three trials of each
+transition preserved the original mKCP stream through all 15 outages.
+The runner verified 32 KiB in each direction after each outage. This
+check used local relays without the race detector.
+
 ## Loopback measurements
 
-On macOS arm64 with Go 1.27.2 and harness `ae4889b`, all 15 restarts preserved the open mKCP
-stream. A same-transport restart uses one route and its normal reconnect
+The original measurements used Xray-core `900fb489636b` and harness `ae4889b` on
+macOS arm64 with Go 1.27.2. All 15 restarts preserved the open mKCP stream.
+A same-transport restart uses one route and its normal reconnect
 backoff. In the mixed run the worker can try the next route sooner. This
 difference in policy affects recovery time.
 

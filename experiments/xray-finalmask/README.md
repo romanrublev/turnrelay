@@ -6,9 +6,10 @@ TURN allocation can keep the same mKCP stream when the authenticated mux
 session survives. The [loopback results](RESULTS.md) compare that behavior
 with direct mKCP and a standard TURN client.
 
-The lab pins Xray-core `900fb489636b` and uses its Go APIs. It has no
-stock Xray JSON registration. The [released outbound](../../xray/README.md)
-uses a different Xray revision and has its own lifecycle.
+The lab pins Xray-core v26.12.22 (`cb0b20ee851d`) and uses its Go APIs.
+Xray's built-in `turn` mask is a separate TURN client. The paired mask
+in this lab has no stock JSON registration. The [TurnRelay outbound](../../xray/README.md)
+in this checkout targets the same Xray release and has its own lifecycle.
 
 The [two-node Docker experiment](NODES.md) compares end-to-end recovery
 with socket silence under delay, loss and short outages. Run
@@ -45,7 +46,7 @@ are cached, set `GOPROXY=off` for offline runs.
 
 This module has no published version. From the host module, point Go
 at the lab in this checkout. Use a host that can build with the same
-Xray development snapshot.
+Xray-core release.
 
 ```sh
 lab=/absolute/path/to/turnrelay/experiments/xray-finalmask

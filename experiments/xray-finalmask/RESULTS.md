@@ -48,7 +48,7 @@ code from [the pinned PR revision](https://github.com/n-yarvex/Xray-core/commit/
 for **all five paths** in a temporary module. The runner checks the SHA
 and pins module checksums. The Go cache needs that revision with origin
 metadata and its dependencies. Use `GOPROXY=off` once they are cached.
-The regular CI check uses the separate Xray snapshot in `go.mod`.
+The regular CI check uses the Xray release pinned in `go.mod`.
 
 ```sh
 # From the repository root. One trial by default.
@@ -79,7 +79,7 @@ application-level redial is permitted.
 
 ## Several clients on one listener
 
-The [scale test](multiclient_test.go) uses the normal Xray snapshot
+The [scale test](multiclient_test.go) used Xray-core snapshot
 `900fb489636b`. Five fresh processes per size opened independent clients
 sequentially with TURN already ready. Open time runs from `DialKCP` through
 receipt of the opening tag. Each client concurrently transfers 8 KiB up
