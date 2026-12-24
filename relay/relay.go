@@ -202,6 +202,7 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 	}
 	var (
 		turnConn net.PacketConn
+		release  *releaseSocket
 		base     io.Closer
 	)
 	if transport == TransportUDP {
@@ -209,6 +210,8 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 		if err != nil {
 			return nil, fmt.Errorf("relay: dial udp: %w", err)
 		}
+		release = &releaseSocket{PacketConn: turnConn, done: make(chan struct{}, 1)}
+		turnConn = release
 	} else {
 		c, err := dialTCP(ctx, o, raddr.String())
 		if err != nil {
@@ -268,9 +271,19 @@ func Allocate(ctx context.Context, o Options) (*Allocation, error) {
 	closeAllocation := sync.OnceValue(func() error {
 		// Pion writes a final TURN Refresh and TLS sends close_notify.
 		// Give both a chance, then interrupt even a blocked socket write.
-		timer := time.AfterFunc(250*time.Millisecond, closeSocket)
+		expired := make(chan struct{})
+		timer := time.AfterFunc(250*time.Millisecond, func() { close(expired); closeSocket() })
 		defer timer.Stop()
+		if release != nil {
+			release.closing.Store(true)
+		}
 		err := relayed.Close()
+		if err == nil && release != nil && release.request.Load() != nil {
+			select {
+			case <-release.done:
+			case <-expired:
+			}
+		}
 		client.Close()
 		if tlsConfig != nil {
 			_ = turnConn.Close()
