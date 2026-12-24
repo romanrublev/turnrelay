@@ -9,7 +9,7 @@ For v26.11.9, keep `xray/v0.1.2`.
 
 From the repository root with Go 1.27, run `make xray-paired` or
 `(cd examples/xray-paired && go run .)`. The [paired example](../examples/xray-paired/README.md)
-uses Core v1.1.0 and the fixed-peer adapter. It checks replies on two
+uses Core v1.2.0 and the fixed-peer adapter. It checks replies on two
 independent Xray UDP flows before and after restarting a local Pion TURN
 server. The host retains a dialer per flow and signals `Handover` explicitly. A successful TurnRelay
 write only confirms queueing. Check an application reply after switching paths.

@@ -6,7 +6,7 @@ require (
 	github.com/pion/dtls/v3 v3.1.16
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/turn/v5 v5.1.4
-	github.com/romanrublev/turnrelay v1.1.0
+	github.com/romanrublev/turnrelay v1.2.0
 	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
 )
 

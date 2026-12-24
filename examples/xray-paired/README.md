@@ -11,8 +11,8 @@ IPv4 loopback, ephemeral UDP ports, fresh passwords and an in-memory DTLS
 certificate. It needs no external TURN service, Xray executable or config
 file.
 
-[go.mod](go.mod) pins the published TurnRelay Core v1.1.0,
-[Xray adapter v0.2.0](https://github.com/romanrublev/turnrelay/releases/tag/xray/v0.2.0)
+[go.mod](go.mod) pins the published TurnRelay Core v1.2.0,
+[Xray adapter v0.2.1](https://github.com/romanrublev/turnrelay/releases/tag/xray/v0.2.1)
 and Xray-core v26.12.22 (`cb0b20ee851d`). You can copy this directory
 into a separate project. To test changes to the adapter itself, run
 `make xray` from the repository root.

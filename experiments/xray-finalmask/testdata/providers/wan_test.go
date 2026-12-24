@@ -21,8 +21,8 @@ import (
 	"github.com/xtls/xray-core/transport/internet/kcp"
 )
 
-// Only the staged build has the local Core's SinglePath option. The ordinary
-// v1.1 fixture rejects dynamic requests instead of silently running another mode.
+// Only the staged build registers the dynamic exit. The ordinary fixture
+// rejects dynamic requests instead of silently running another mode.
 func init() {
 	wanDynamicExit = func(l *nodeLab, t *testing.T, password string) {
 		l.startExitWithOptions(t, 1, mux.ServerOptions{
