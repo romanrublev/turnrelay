@@ -54,6 +54,11 @@ make xray-finalmask
 [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
 проверяет все три варианта с mKCP.
 
+**В разработке.** Ядро умеет [обновлять временные реквизиты TURN](docs/providers.md)
+в открытой сессии. Приложение само получает их у провайдера. Команда
+`make xray-providers` проверяет передачу данных через Xray до и после
+обновления на двух локальных TURN-серверах.
+
 [Стенд из двух контейнеров](experiments/xray-finalmask/NODES.md) сравнивает проверку всего пути и таймаут сокета при задержках и потерях пакетов.
 
 См. [сравнение с прямым mKCP и стандартным TURN](experiments/xray-finalmask/RESULTS.md).

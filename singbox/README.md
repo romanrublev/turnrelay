@@ -19,6 +19,10 @@ Here `outbound` is `github.com/sagernet/sing-box/adapter/outbound` and
 `singbox` is `github.com/romanrublev/turnrelay/singbox`. See the
 [registry tests](outbound_test.go) for startup, shutdown and actual traffic.
 
+**Unreleased.** Use [host-supplied credentials](../docs/providers.md#embedded-adapters)
+with `RegisterOutboundWithFetcher` and a matching outbound tag. The default
+registration continues to require static credentials.
+
 ## Fixed-peer example
 
 ```json

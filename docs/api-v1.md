@@ -110,7 +110,9 @@ Choose exactly one source of authorized TURN credentials for the primary server.
   Multiple workers can share one credential. Extra IDs do not guarantee
   failover or a call per ID.
 
-The pool trusts successful callback results and can cache malformed data.
+**Unreleased.** [The provider manager](providers.md) validates basic fields,
+copies the relay list and redacts callback errors. A direct callback still
+owns validation of credential contents.
 Validate the username, password and a nonempty list of authorized, usable
 `host:port` endpoints before returning a `provider.Credential`. Set `Link`
 to the source ID. Give the pool an immutable snapshot, copying `Relays`
@@ -147,8 +149,11 @@ replaces the default roots. `New` copies these options and clones the pools.
 TLS settings on a plaintext route are invalid. Relay TLS ends at TURN.
 Keep the exit fingerprint and session authentication configured separately.
 
-Each `TURNFallbacks` entry needs a server, explicit transport and its own
-static credentials. A primary `Fetcher` only supplies the primary route.
+Each `TURNFallbacks` entry needs an explicit transport. In Core v1.1.0,
+provide a server and static credentials for each fallback. **Unreleased**
+builds also accept `Source` on a fallback when the primary uses `Fetcher`.
+Leave all three static fields empty on that fallback. Core passes the ID
+to the same callback and uses a separate pool for the route.
 Each worker starts on the primary, moves to the next entry on failed setup,
 lost allocation or `Handover`, and wraps around. A healthy fallback stays
 in use until another transition. A full cycle of failed setups incurs
@@ -180,21 +185,22 @@ free of credentials, source IDs and tokens. Logs can include relay addresses.
 
 ## Credential lifetime and renewal
 
-The host owns rotation and renewal. The root Dialer can reuse a cached
-credential for new leases until 7 h 30 min after `FetchedAt` (8 h TTL
-minus a 30 min margin), subject to failure handling. Supply the actual
-fetch time for cached results. A zero value defaults to callback completion.
-This cutoff does not terminate existing allocations. v1.0.0 has no
-per-result expiry field or proactive refresh guarantee. A handover can
-reuse cached credentials.
+In Core v1.1.0 the host owns renewal. The root Dialer can reuse cached
+credentials for new leases until 7 h 30 min after `FetchedAt`, subject to
+failure handling. This cutoff leaves active allocations running. Supply
+the actual fetch time for cached results. A zero value defaults to callback
+completion. For short-lived credentials on released versions, end the
+session before expiry and open a fresh one with renewed credentials.
 
-For short-lived credentials, check validity before returning them. Set a
-lifetime deadline on `Start` or `OpenPacket` before the earliest provider
-expiry, leaving time for shutdown. If validity changes, cancel the session
-early. Close the Dialer or the socket from `OpenPacket` to wait for workers,
-then open a fresh session with renewed credentials. Allow for packet loss
-and check a new peer reply. A `WaitReady` or I/O deadline alone leaves the
-session running.
+**Unreleased.** Setting `provider.Credential.ExpiresAt` opts into
+[automatic renewal](providers.md). A zero value preserves the existing
+policy. `RefreshAt()` reserves 10% of the issued lifetime, capped at one
+minute. New leases stop at the earlier of that point and the normal cache
+cutoff. The worker requests a replacement while the existing allocation
+is still active. Success rebuilds the allocation on the current route.
+On failure the worker can keep using the old allocation until expiry,
+then try the next route. The host socket stays open. Allow for packet
+loss during reconnection and confirm a fresh peer reply.
 
 ## Checking the contract
 

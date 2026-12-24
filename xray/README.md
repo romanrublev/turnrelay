@@ -10,6 +10,10 @@ The far end must speak the matching TurnRelay transport and handle the
 datagrams. This adapter does no DNS resolution, TCP forwarding, destination
 encapsulation or general Internet egress.
 
+**Unreleased Core feature.** See [temporary TURN credentials](../docs/providers.md)
+for renewal and fallback in a Go host. Run `make xray-providers` at the
+repository root to exercise the pinned adapter with the local Core.
+
 ## Register a handler
 
 Install the adapter and Core in your Go 1.27 host module. Remove any

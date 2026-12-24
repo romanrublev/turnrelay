@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.1.md) · [Migration and rollback](docs/migration.md)
 
+## Unreleased
+
+- Added [named credential sources](docs/providers.md), optional renewal with
+  `Credential.ExpiresAt` and ordered failover via `TURNEndpoint.Source`.
+  Use keyed literals for both structs.
+- Embedded sing-box hosts can register a credential callback. Added a
+  loopback renewal test for embedded Xray with `make xray-providers`.
+
 ## xray/v0.2.0 · 24 December 2026
 
 - Updated the adapter, paired example and FinalMask lab to Xray-core v26.12.22.
