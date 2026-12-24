@@ -23,7 +23,7 @@ const (
 	TransportTLS = relay.TransportTLS
 )
 
-// TURNEndpoint is one fallback with its own static credentials.
+// TURNEndpoint is one fallback with static credentials or a host source.
 // Transport is required, even when the primary uses the default UDP.
 type TURNEndpoint struct {
 	Server    string        `json:"server"`
@@ -31,6 +31,8 @@ type TURNEndpoint struct {
 	Password  string        `json:"password"`
 	Transport TURNTransport `json:"transport"`
 	TLS       *TLSOptions   `json:"tls,omitempty"`
+	// Source selects a named Config.Fetcher source instead of static fields.
+	Source string `json:"source,omitempty"`
 }
 
 func (e TURNEndpoint) validateStatic() error {
@@ -61,7 +63,12 @@ func (cfg Config) turnPlan() (mux.TURNPlan, []*credpool.Pool, error) {
 	for i, e := range append([]TURNEndpoint{primary}, cfg.TURNFallbacks...) {
 		links := []string{"static"}
 		fetcher := static.New(e.Server, e.Username, e.Password)
-		if i == 0 && cfg.Fetcher != nil {
+		if e.Source != "" {
+			if cfg.Fetcher == nil || e.Server != "" || e.Username != "" || e.Password != "" {
+				return mux.TURNPlan{}, nil, fmt.Errorf("TURN route %d: source requires Fetcher and no static fields", i)
+			}
+			links, fetcher = []string{e.Source}, cfg.Fetcher
+		} else if i == 0 && cfg.Fetcher != nil {
 			if e.Server != "" || e.Username != "" || e.Password != "" || cfg.Provider != "" {
 				return mux.TURNPlan{}, nil, errors.New("turnrelay: cannot mix static credentials and Fetcher on primary")
 			}

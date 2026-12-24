@@ -86,6 +86,11 @@ func (w *worker) allocate(ctx context.Context, route TURNRoute) (*credpool.Lease
 	if err != nil {
 		return nil, nil, err
 	}
+	if expiry := lease.Cred.ExpiresAt; !expiry.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, expiry)
+		defer cancel()
+	}
 	p.connecting.Add(1)
 	alloc, err := relay.Allocate(ctx, relay.Options{
 		Transport: route.Transport, TLS: route.TLS,

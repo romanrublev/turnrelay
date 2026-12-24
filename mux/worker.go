@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/romanrublev/turnrelay/credpool"
 	"github.com/romanrublev/turnrelay/relay"
 )
 
@@ -18,8 +19,8 @@ import (
 // worker reconnects, instead of sitting "active" and carrying nothing.
 var errWriteStalled = errors.New("mux: relay stopped accepting writes")
 
-// errHandover reports a path change. Rebuild the session on the new path
-// without cooling the relay or climbing the backoff ladder.
+// Renew on the current route. A path change moves to the next route.
+var errRenewed = errors.New("mux: fresh TURN credentials ready")
 var errHandover = errors.New("mux: path changed, re-establishing")
 
 type worker struct {
@@ -43,6 +44,10 @@ func (w *worker) run(ctx context.Context) {
 			return
 		}
 		w.pool.restarts.Add(1)
+		if err == errRenewed {
+			failed, backoff = 0, 0
+			continue
+		}
 		index = (index + 1) % count
 		if reached {
 			failed, backoff = 0, 0
@@ -126,6 +131,12 @@ func (w *worker) once(ctx context.Context, index int) (reached bool, err error) 
 	}()
 	defer alloc.Close()
 
+	// A temporary credential bounds this allocation, never the host socket.
+	if expiry := lease.Cred.ExpiresAt; !expiry.IsZero() {
+		var stop context.CancelFunc
+		ctx, stop = context.WithDeadline(ctx, expiry)
+		defer stop()
+	}
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go alloc.Keepalive(wctx, p.o.KeepaliveInterval)
@@ -331,9 +342,35 @@ func (w *worker) once(ctx context.Context, index int) (reached bool, err error) 
 		}
 	}()
 
+	// Prepare the next credential while the current allocation still serves
+	// traffic. A failed refresh leaves it running until expiry or path loss.
+	var renewed <-chan struct{}
+	if at := lease.Cred.RefreshAt(); !at.IsZero() {
+		if pool, ok := route.Creds.(*credpool.Pool); ok {
+			ready := make(chan struct{})
+			renewed = ready
+			var refresh sync.WaitGroup
+			refresh.Go(func() {
+				timer := time.NewTimer(time.Until(at))
+				defer timer.Stop()
+				select {
+				case <-wctx.Done():
+					return
+				case <-timer.C:
+				}
+				if err := pool.Refresh(wctx, lease); err == nil {
+					close(ready)
+				}
+			})
+			defer refresh.Wait()
+		}
+	}
+
 	// Only this attempt may consume its signals. In particular, decide on
 	// handover before Close can wake a blocked reader or writer with an error.
 	select {
+	case <-renewed:
+		err = errRenewed
 	case err = <-errCh:
 	case <-p.evict[w.id]:
 		evicted = true

@@ -139,10 +139,13 @@ func New(f Fetcher, o Options) *Pool {
 
 func (p *Pool) linkFor(s int) string { return p.o.Links[s%len(p.o.Links)] }
 
-// expired reports whether s's credential is older than TTL-Margin. s must
-// be non-nil.
+// New leases stop at the earlier of the pool cutoff and the source's renewal time.
 func (p *Pool) expired(s *slot) bool {
-	return !p.o.Now().Before(s.cred.FetchedAt.Add(p.o.TTL - p.o.Margin))
+	now := p.o.Now()
+	if at := s.cred.RefreshAt(); !at.IsZero() && !now.Before(at) {
+		return true
+	}
+	return !now.Before(s.cred.FetchedAt.Add(p.o.TTL - p.o.Margin))
 }
 
 // usable reports whether s can issue a lease right now. Besides validity,
@@ -265,7 +268,10 @@ func (p *Pool) Acquire(ctx context.Context, worker int) (*Lease, error) {
 			// before the next attempt.
 			return nil, ErrRelayCooling
 		}
-		if err := p.fetchInto(ctx, own); err != nil {
+		if err := p.fetchInto(ctx, own, nil); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			// The fetch itself failed (rate limit, quota, network...); before
 			// surfacing that, see whether another slot became usable while
 			// we were trying (e.g. a concurrent fetch on another worker's
@@ -282,7 +288,16 @@ func (p *Pool) Acquire(ctx context.Context, worker int) (*Lease, error) {
 	}
 }
 
-func (p *Pool) fetchInto(ctx context.Context, id int) error {
+// Refresh prepares a replacement for a due lease without releasing it.
+// Concurrent refreshes of one generation share the existing fetch gate.
+func (p *Pool) Refresh(ctx context.Context, l *Lease) error {
+	if l == nil || l.s == nil {
+		return nil
+	}
+	return p.fetchInto(ctx, l.Slot, l.s)
+}
+
+func (p *Pool) fetchInto(ctx context.Context, id int, expected *slot) error {
 	select {
 	case p.fetchGate <- struct{}{}:
 		defer func() { <-p.fetchGate }()
@@ -293,6 +308,10 @@ func (p *Pool) fetchInto(ctx context.Context, id int) error {
 		return err
 	}
 	p.mu.Lock()
+	if expected != nil && (p.slots[id] != expected || !p.expired(expected)) {
+		p.mu.Unlock()
+		return nil
+	}
 	if p.o.Now().Before(p.pausedUntil) {
 		// A rate limit landed while we waited for fetchGate; do not pile a
 		// second attempt onto it.
@@ -327,6 +346,15 @@ func (p *Pool) fetchInto(ctx context.Context, id int) error {
 	}
 	cred, err := p.fetch(ctx, p.linkFor(id))
 	p.lastFetch = p.o.Now()
+	if err == nil {
+		err = ctx.Err()
+	}
+	if cred.FetchedAt.IsZero() {
+		cred.FetchedAt = p.lastFetch
+	}
+	if at := cred.RefreshAt(); err == nil && !at.IsZero() && (!p.lastFetch.Before(at) || cred.FetchedAt.After(p.lastFetch)) {
+		err = provider.ErrInvalidCredential
+	}
 	p.mu.Lock()
 	if err != nil {
 		p.lastErr = err
@@ -335,9 +363,6 @@ func (p *Pool) fetchInto(ctx context.Context, id int) error {
 		}
 		p.mu.Unlock()
 		return err
-	}
-	if cred.FetchedAt.IsZero() {
-		cred.FetchedAt = p.o.Now()
 	}
 	p.slots[id] = &slot{cred: cred, valid: true, active: map[int]bool{}}
 	p.mu.Unlock()
