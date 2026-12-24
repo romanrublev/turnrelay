@@ -205,6 +205,26 @@ On failure the worker can keep using the old allocation until expiry,
 then try the next route. The host socket stays open. Allow for packet
 loss during reconnection and confirm a fresh peer reply.
 
+With one active worker and another configured route, expiry skips the
+usual randomized handover delay. Ordinary failures still use retry pacing.
+On UDP shutdown Core lets Pion retry a lost zero-lifetime TURN Refresh
+within the existing 250 ms socket shutdown budget. Remote deletion remains
+best effort. A successful local close cannot prove the server received it.
+
+## Single-worker listeners
+
+**Unreleased.** Set `mux.ServerOptions.SinglePath` only when **every**
+client on the listener uses one worker per session. A later authenticated
+`Handle` for the same session retires its previous path while preserving
+the session address and queue. Order is determined at server admission.
+An earlier admission that finishes authentication late cannot displace
+a newer authenticated path. Failed authentication leaves the path intact.
+Do not infer client connection order from server admission order.
+
+The default remains false. Keep it false for multiple workers or mixed
+listeners so concurrent allocations can share downlink traffic. This is
+a server setting and requires no wire format change.
+
 ## Checking the contract
 
 Run `make api-check` to compare the exports of all three modules against

@@ -49,6 +49,9 @@ revocation. The server accepts TURN permissions only for loopback IPs.
    accepted paths to `server.Handle`. The server mask goes into Xray's
    `kcp.NewListener`. The allocation idle timeout is two seconds for this
    local test. Long network delays may require a larger value.
+   This listener enables [`SinglePath`](../../docs/api-v1.md#single-worker-listeners)
+   because every session uses one worker. Leave it disabled if any client
+   uses more than one worker.
 2. The client pins the paired certificate, uses a shared session password
    and registers two [HTTPS credential sources](../../docs/providers.md).
    Each source has its own relay allowlist. Core uses UDP to TURN here.

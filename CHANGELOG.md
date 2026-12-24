@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+[Local rehearsal](docs/release-notes-v1.2.md) for Core v1.2.0,
+`xray/v0.2.1` and `singbox/v1.1.0`.
+
+- Added optional `mux.ServerOptions.SinglePath` for listeners dedicated
+  to one worker per session. Use keyed literals for this struct.
+- A lone active worker can switch immediately on expiry with a backup
+  route. UDP shutdown now gives Pion time to retry a lost release.
+  See [rotation results](experiments/xray-finalmask/ROTATION.md).
+
 - Added an [embedded Xray mKCP example](examples/xray-dynamic/) with
   automatic account rotation and backup selection. Tests cover two clients
   sharing one rate limit.

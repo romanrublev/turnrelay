@@ -58,6 +58,8 @@ issuer and two TURN servers before and after renewal.
 Run [`make xray-dynamic`](examples/xray-dynamic/README.md) to keep one mKCP
 stream open across three TURN accounts. The [provider tests](experiments/xray-finalmask/PROVIDERS.md)
 cover automatic renewal and failover over UDP, TCP and verified TLS.
+See the [UDP rotation results](experiments/xray-finalmask/ROTATION.md)
+and [proposed v1.2.0 changes](docs/release-notes-v1.2.md).
 
 [Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
 

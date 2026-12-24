@@ -63,6 +63,8 @@ make xray-finalmask
 Пример [`make xray-dynamic`](examples/xray-dynamic/README.md) сохраняет один
 поток mKCP при смене трёх учётных записей TURN. В [результатах испытаний](experiments/xray-finalmask/PROVIDERS.md)
 показаны задержки при обновлении реквизитов и при переходе на резерв по UDP, TCP и TLS.
+Отдельно приведены [результаты проверки по UDP в Docker и через WAN](experiments/xray-finalmask/ROTATION.md)
+и [планируемые изменения v1.2.0](docs/release-notes-v1.2.md).
 
 [Стенд из двух контейнеров](experiments/xray-finalmask/NODES.md) сравнивает проверку всего пути и таймаут сокета при задержках и потерях пакетов.
 

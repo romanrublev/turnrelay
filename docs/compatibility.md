@@ -1,4 +1,4 @@
-# TurnRelay Core v1.1.0 compatibility
+# TurnRelay Core v1 compatibility
 
 [API contract](api-v1.md) · [Migration and rollback](migration.md) · [Release checks](release-v1.md)
 
@@ -11,6 +11,13 @@ cannot load these adapters from JSON.
 Each fixed-peer session carries UDP to one compatible TurnRelay node.
 The application signals network changes with `Dialer.Handover`. The call
 returns without waiting for reconnection. Verify a fresh application reply.
+
+The matrix identifies published versions. The [v1.2.0 rehearsal](release-notes-v1.2.md)
+uses this checkout, with Xray-core v26.12.22 and sing-box v1.14.10.
+Run `make xray-providers` for embedded UDP renewal and
+`make xray-mkcp-providers` for the separate paired mKCP lab.
+[Docker and WAN results](../experiments/xray-finalmask/ROTATION.md)
+cover single-worker UDP rotation only.
 
 ## Engine matrix
 

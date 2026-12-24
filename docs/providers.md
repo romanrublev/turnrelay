@@ -3,7 +3,8 @@
 **Unreleased.** Use this checkout for Core and the sing-box adapter.
 The Xray adapter can stay on `xray/v0.2.0`. Core v1.1.0 lacks these
 renewal APIs. Use keyed literals for `provider.Credential` and
-`turnrelay.TURNEndpoint` when upgrading.
+`turnrelay.TURNEndpoint` when upgrading. Hosts building a mux server
+should also use keyed literals for [`mux.ServerOptions`](api-v1.md#single-worker-listeners).
 
 Your Go application obtains credentials from an authorized issuer. The
 manager selects the callback by name and Core renews the TURN allocation.
