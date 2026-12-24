@@ -67,9 +67,11 @@ notices:
 	@set -e; os=$$(go env GOOS); arch=$$(go env GOARCH); \
 	python3 test/compat/inventory.py --bundle "dist/notices/$$os-$$arch.zip"
 
-.PHONY: xray-mkcp-providers xray-paired xray-finalmask xray-compare xray-transports xray-nodes check-xray-examples
+.PHONY: xray-dynamic xray-mkcp-providers xray-paired xray-finalmask xray-compare xray-transports xray-nodes check-xray-examples
+xray-dynamic:
+	cd examples/xray-dynamic && GOWORK=off go run -mod=readonly .
 xray-mkcp-providers:
-	@sh experiments/xray-finalmask/providers.sh test
+	@sh experiments/xray-finalmask/providers.sh
 xray-paired:
 	cd examples/xray-paired && GOWORK=off go run -mod=readonly .
 xray-finalmask:
