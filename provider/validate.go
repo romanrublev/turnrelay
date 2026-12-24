@@ -43,7 +43,7 @@ func ValidateRelay(addr string) error {
 	if len(host) > 253 || strings.HasPrefix(addr, "[") || strings.Trim(host, "0123456789.") == "" {
 		return ErrInvalidCredential
 	}
-	for label := range strings.SplitSeq(host, ".") {
+	for _, label := range strings.Split(host, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return ErrInvalidCredential
 		}

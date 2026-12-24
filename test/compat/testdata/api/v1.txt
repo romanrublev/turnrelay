@@ -297,6 +297,14 @@ func (*Manager).Fetch(ctx context.Context, id string) (Credential, error)
 func NewManager(sources map[string]Fetcher) (*Manager, error)
 func ValidateRelay(addr string) error
 
+package github.com/romanrublev/turnrelay/provider/httpturn httpturn
+func New(opts Options) (github.com/romanrublev/turnrelay/provider.Fetcher, error)
+type Options struct (comparable=false)
+  Endpoint string
+  BearerToken string
+  Client *net/http.Client
+  AllowedRelays []string
+
 package github.com/romanrublev/turnrelay/provider/static static
 func New(server string, username string, password string) github.com/romanrublev/turnrelay/provider.Fetcher
 
