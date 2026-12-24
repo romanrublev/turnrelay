@@ -58,7 +58,9 @@ func loopbackWithTURN(t *testing.T, turn *turntest.Server, config turnrelay.Conf
 	}
 	exit := obfstest.ListenSRTPCert(t, &cert)
 	const password = "loopback-only"
-	config.TURNServer, config.TURNUsername, config.TURNPassword = turn.Addr(), turn.Username, turn.Password
+	if config.Fetcher == nil {
+		config.TURNServer, config.TURNUsername, config.TURNPassword = turn.Addr(), turn.Username, turn.Password
+	}
 	config.Server, config.ServerFingerprint = exit.Addr().AddrPort(), obfs.CertFingerprint(cert)
 	config.Mode, config.Password, config.Connections = turnrelay.ModeSRTP, password, 1
 	// The old SRTP path can disappear without a close notification.
@@ -115,6 +117,9 @@ func (f *fixture) addClient(t *testing.T) *fixture {
 	next := *f
 	next.client = client
 	next.clientMask = Client(client)
+	if f.config.Fetcher != nil {
+		next.clientMask = ClientWithRecovery(client)
+	}
 	return &next
 }
 
