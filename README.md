@@ -13,7 +13,7 @@ signals network handover with `Dialer.Handover` and keeps the same
 `net.PacketConn` while TurnRelay reconnects. Packets can be lost or
 reordered during the switch.
 
-**Core v1.1.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
+**Core v1.2.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
 The published Go adapters are [`xray/v0.2.0`](xray/README.md) (experimental)
 and [`singbox/v1.0.2`](singbox/README.md). Register one in your Go host.
@@ -50,7 +50,7 @@ for the client-to-TURN connection and configure [ordered fallback servers](docs/
 The relay still sends UDP to the peer. Run [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
 to test all three with mKCP.
 
-**Unreleased.** [Fetch temporary TURN credentials over HTTPS](docs/providers.md#obtain-credentials-over-https)
+**New in Core v1.2.0.** [Fetch temporary TURN credentials over HTTPS](docs/providers.md#obtain-credentials-over-https)
 or use [an existing WebRTC issuer](docs/providers.md#adapt-an-existing-webrtc-issuer).
 Run `make xray-providers` to test an Xray UDP flow through a local HTTPS
 issuer and two TURN servers before and after renewal.
@@ -59,7 +59,7 @@ Run [`make xray-dynamic`](examples/xray-dynamic/README.md) to keep one mKCP
 stream open across three TURN accounts. The [provider tests](experiments/xray-finalmask/PROVIDERS.md)
 cover automatic renewal and failover over UDP, TCP and verified TLS.
 See the [UDP rotation results](experiments/xray-finalmask/ROTATION.md)
-and [proposed v1.2.0 changes](docs/release-notes-v1.2.md).
+and [v1.2.0 release notes](docs/release-notes-v1.2.md).
 
 [Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
 
@@ -72,7 +72,7 @@ are experimental and separate from the released Xray adapter.
 Add the core to your module. Pick an optional adapter if you embed an engine.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.1.0
+go get github.com/romanrublev/turnrelay@v1.2.0
 
 # Embedded Xray-core v26.12.22
 go get github.com/romanrublev/turnrelay/xray@v0.2.0
@@ -101,7 +101,7 @@ flowchart LR
     E --> F["Host application"]
 ```
 
-[Release notes](docs/release-notes-v1.1.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
+[Release notes](docs/release-notes-v1.2.md) · [Changelog](CHANGELOG.md) · [Compatibility matrix](docs/compatibility.md)
 
 ## Engine support
 
@@ -113,7 +113,7 @@ flowchart LR
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
 No 24-hour soak or WAN comparison of the three TURN transports has been
-completed on Core v1.1.0.
+completed on Core v1.2.0.
 
 The separate [FinalMask + mKCP experiment](experiments/xray-finalmask/README.md)
 preserved one stream across a [WAN relay restart](experiments/xray-finalmask/WAN.md)

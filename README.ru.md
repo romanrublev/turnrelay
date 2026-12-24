@@ -14,7 +14,7 @@ TurnRelay — **встраиваемая библиотека на Go для о�
 переподключается. При переключении пакеты могут потеряться или прийти
 в другом порядке.
 
-**Ядро v1.1.0** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
+**Ядро v1.2.0** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
 
 Опубликованные адаптеры [`xray/v0.2.0`](xray/README.md) (экспериментальный)
 и [`singbox/v1.0.2`](singbox/README.md) регистрируются в коде приложения
@@ -54,7 +54,7 @@ make xray-finalmask
 [`make xray-transports`](experiments/xray-finalmask/TRANSPORTS.md)
 проверяет все три варианта с mKCP.
 
-**В разработке.** Ядро получает [временные реквизиты TURN по HTTPS](docs/providers.md#obtain-credentials-over-https)
+**В ядре v1.2.0** приложение получает [временные реквизиты TURN по HTTPS](docs/providers.md#obtain-credentials-over-https)
 или принимает [данные ICE от приложения WebRTC](docs/providers.md#adapt-an-existing-webrtc-issuer).
 Команда `make xray-providers` проверяет один UDP-поток Xray до и после
 обновления реквизитов на двух локальных TURN-серверах. Вход по ссылке
@@ -64,7 +64,7 @@ make xray-finalmask
 поток mKCP при смене трёх учётных записей TURN. В [результатах испытаний](experiments/xray-finalmask/PROVIDERS.md)
 показаны задержки при обновлении реквизитов и при переходе на резерв по UDP, TCP и TLS.
 Отдельно приведены [результаты проверки по UDP в Docker и через WAN](experiments/xray-finalmask/ROTATION.md)
-и [планируемые изменения v1.2.0](docs/release-notes-v1.2.md).
+и [изменения v1.2.0](docs/release-notes-v1.2.ru.md).
 
 [Стенд из двух контейнеров](experiments/xray-finalmask/NODES.md) сравнивает проверку всего пути и таймаут сокета при задержках и потерях пакетов.
 
@@ -77,7 +77,7 @@ FinalMask и автоматическое восстановление пока 
 В своём модуле подключите ядро. Если встраиваете движок, выберите нужный адаптер.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.1.0
+go get github.com/romanrublev/turnrelay@v1.2.0
 
 # Встроенный Xray-core v26.12.22
 go get github.com/romanrublev/turnrelay/xray@v0.2.0
@@ -107,7 +107,7 @@ flowchart LR
     E --> F["Приложение"]
 ```
 
-[Описание релиза](docs/release-notes-v1.1.ru.md) · [История изменений](CHANGELOG.ru.md) · [Матрица проверок](docs/compatibility.md)
+[Описание релиза](docs/release-notes-v1.2.ru.md) · [История изменений](CHANGELOG.ru.md) · [Матрица проверок](docs/compatibility.md)
 
 ## Совместимость
 
@@ -118,7 +118,7 @@ flowchart LR
 | [sing-box 1.14.10](singbox/README.md) | Регистрация и остановка, UDP до заданного узла, TCP и UDP через отдельный exit | Внешний Go-модуль |
 | Mihomo 1.19.35 | Совместная сборка с `adapter/outbound` | Адаптера для передачи данных пока нет |
 
-Для ядра v1.1.0 пока нет результатов суточного теста и сравнения
+Для ядра v1.2.0 пока нет результатов суточного теста и сравнения
 трёх транспортов TURN в WAN.
 
 В отдельном [эксперименте FinalMask + mKCP](experiments/xray-finalmask/README.md)

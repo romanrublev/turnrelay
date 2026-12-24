@@ -13,7 +13,7 @@ their lifetime. The TURN server relays packets to a compatible paired node.
 | Import relative to the module | Supported use |
 | --- | --- |
 | Root, `provider`, `provider/static` | Host API for fixed-peer sessions, credential callbacks and the static fetcher. Use keyed struct literals to allow new optional fields. |
-| `provider/httpturn`, `provider/ice` (unreleased) | [HTTPS issuer and ICE server adapters](providers.md). A nonempty `Credential.RequiredTransport` restricts the route to that transport. |
+| `provider/httpturn`, `provider/ice` (since Core v1.2.0) | [HTTPS issuer and ICE server adapters](providers.md). A nonempty `Credential.RequiredTransport` restricts the route to that transport. |
 | `obfs.Mode`, `mux.ErrDatagramSize`, `mux.ErrReservedFrame` | Part of the host contract through the root mode alias and observable write errors. Compare errors with `errors.Is`. |
 | Other `obfs` and `mux` exports, `relay`, `credpool`, `exit` | Low-level APIs for peer implementations and custom transports. Direct callers own composition, authentication, lifetime and resource limits. The optional exit API uses sing metadata and has its own limits. |
 | `obfs/obfstest`, `relay/turntest` | Loopback fixtures for tests only. Their exported declarations have the same compatibility protection. Keep them out of production hosts. |
@@ -111,8 +111,8 @@ Choose exactly one source of authorized TURN credentials for the primary server.
   Multiple workers can share one credential. Extra IDs do not guarantee
   failover or a call per ID.
 
-**Unreleased.** [The provider manager](providers.md) validates basic fields,
-copies the relay list and redacts callback errors. `Credential.Validate`
+Core v1.2.0 adds [`provider.NewManager`](providers.md). The manager validates
+basic fields, copies the relay list and redacts callback errors. `Credential.Validate`
 checks structure and freshness. `provider.ValidateRelay` accepts DNS hosts,
 IPv4 and bracketed IPv6 with a nonzero port. A direct callback still
 owns validation of credential contents.
@@ -152,9 +152,9 @@ replaces the default roots. `New` copies these options and clones the pools.
 TLS settings on a plaintext route are invalid. Relay TLS ends at TURN.
 Keep the exit fingerprint and session authentication configured separately.
 
-Each `TURNFallbacks` entry needs an explicit transport. In Core v1.1.0,
-provide a server and static credentials for each fallback. **Unreleased**
-builds also accept `Source` on a fallback when the primary uses `Fetcher`.
+Each `TURNFallbacks` entry needs an explicit transport. Supply a server and
+static credentials for each fallback, or use `TURNEndpoint.Source` with
+Core v1.2.0 or later. A named fallback requires `Fetcher` on the primary.
 Leave all three static fields empty on that fallback. Core passes the ID
 to the same callback and uses a separate pool for the route.
 Each worker starts on the primary, moves to the next entry on failed setup,
@@ -188,15 +188,15 @@ free of credentials, source IDs and tokens. Logs can include relay addresses.
 
 ## Credential lifetime and renewal
 
-In Core v1.1.0 the host owns renewal. The root Dialer can reuse cached
-credentials for new leases until 7 h 30 min after `FetchedAt`, subject to
-failure handling. This cutoff leaves active allocations running. Supply
-the actual fetch time for cached results. A zero value defaults to callback
-completion. For short-lived credentials on released versions, end the
-session before expiry and open a fresh one with renewed credentials.
+By default the root Dialer can reuse cached credentials for new leases
+until 7 h 30 min after `FetchedAt`, subject to failure handling. This
+cutoff leaves active allocations running. Supply the actual fetch time
+for cached results. A zero `FetchedAt` defaults to callback completion.
+On Core v1.1.0 or earlier, end the session before a short-lived credential
+expires and open a fresh one with renewed credentials.
 
-**Unreleased.** Setting `provider.Credential.ExpiresAt` opts into
-[automatic renewal](providers.md). A zero value preserves the existing
+Starting with Core v1.2.0, set `provider.Credential.ExpiresAt` to enable
+[automatic renewal](providers.md). A zero expiry preserves the default
 policy. `RefreshAt()` reserves 10% of the issued lifetime, capped at one
 minute. New leases stop at the earlier of that point and the normal cache
 cutoff. The worker requests a replacement while the existing allocation
@@ -205,20 +205,22 @@ On failure the worker can keep using the old allocation until expiry,
 then try the next route. The host socket stays open. Allow for packet
 loss during reconnection and confirm a fresh peer reply.
 
-With one active worker and another configured route, expiry skips the
-usual randomized handover delay. Ordinary failures still use retry pacing.
-On UDP shutdown Core lets Pion retry a lost zero-lifetime TURN Refresh
-within the existing 250 ms socket shutdown budget. Remote deletion remains
-best effort. A successful local close cannot prove the server received it.
+When a session has exactly one configured worker and a backup route,
+expiry on an active path skips the usual randomized handover delay.
+Ordinary failures still use retry pacing. On UDP shutdown Core lets
+Pion retry a lost zero-lifetime TURN Refresh within the existing 250 ms
+socket shutdown budget. Remote deletion remains best effort. A successful
+local close cannot prove the server received it.
 
 ## Single-worker listeners
 
-**Unreleased.** Set `mux.ServerOptions.SinglePath` only when **every**
-client on the listener uses one worker per session. A later authenticated
-`Handle` for the same session retires its previous path while preserving
-the session address and queue. Order is determined at server admission.
-An earlier admission that finishes authentication late cannot displace
-a newer authenticated path. Failed authentication leaves the path intact.
+Core v1.2.0 adds `mux.ServerOptions.SinglePath`. Enable it only when
+**every** client on the listener uses one worker per session. A later
+authenticated `Handle` for the same session retires its previous path
+while preserving the session address and queue. The server orders paths
+by admission time. An earlier admission that finishes authentication late
+cannot displace a newer authenticated path. Failed authentication leaves
+the path intact.
 Do not infer client connection order from server admission order.
 
 The default remains false. Keep it false for multiple workers or mixed

@@ -20,7 +20,7 @@ From your host module, install the core and only the adapter you use.
 Remove any local TurnRelay replacements first, including workspace overrides.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.1.0
+go get github.com/romanrublev/turnrelay@v1.2.0
 # Optional sing-box adapter
 go get github.com/romanrublev/turnrelay/singbox@v1.0.2
 # Optional experimental adapter for Xray-core v26.12.22
@@ -56,7 +56,7 @@ The adapter version above is a local placeholder. Both adapters require
 the core at `v1.1.0`. Set both replacements in the host so the adapter
 and core come from the same checkout. Use `adapter=singbox`
 for sing-box. For the core alone, set only the root replacement and run
-`go get "$module@v1.1.0"` in the host.
+`go get "$module@v1.2.0"` in the host.
 
 ## Build the host
 
@@ -101,7 +101,7 @@ fetcher must honor cancellation and omit secrets from errors. Return
 `provider.ErrRateLimited` to pause refresh attempts. A network change can
 be reported via `Handover`.
 
-**Unreleased.** For temporary credentials, see [HTTPS and WebRTC
+For temporary credentials in Core v1.2.0, see [HTTPS and WebRTC
 sources](providers.md). [Migrating from VK Calls](vk-calls.md) describes the
 boundary between call authentication and TURN credentials.
 

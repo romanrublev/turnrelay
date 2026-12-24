@@ -4,6 +4,11 @@ The [v0.7.0-beta integration](https://github.com/romanrublev/turnrelay/tree/v0.7
 combined joining a call and selecting a relay. In Core v1 the application
 owns the credential source. A call link alone cannot start a Core session.
 
+Core v1.2.0 adds `provider/ice` to select relay URLs from credentials
+already issued to the host. Set `provider.Credential.ExpiresAt` to enable
+[automatic renewal](providers.md#during-a-session). The host must provide
+a callback that can obtain a fresh credential from an authorized issuer.
+
 | Earlier code | Behavior | Current approach |
 | --- | --- | --- |
 | `link.go`, `vkcalls.go`, `client.go` | Derived an ID from a call link and depended on anonymous client login flows. | A short local source ID selects a host-approved callback. The host controls authentication. |

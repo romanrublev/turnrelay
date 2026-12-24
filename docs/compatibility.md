@@ -12,8 +12,10 @@ Each fixed-peer session carries UDP to one compatible TurnRelay node.
 The application signals network changes with `Dialer.Handover`. The call
 returns without waiting for reconnection. Verify a fresh application reply.
 
-The matrix identifies published versions. The [v1.2.0 rehearsal](release-notes-v1.2.md)
-uses this checkout, with Xray-core v26.12.22 and sing-box v1.14.10.
+[Core v1.2.0](release-notes-v1.2.md) supports [temporary TURN credentials](providers.md).
+For Xray-core v26.12.22, `xray/v0.2.1` selects Core v1.2.0. Hosts on
+`xray/v0.2.0` can select Core v1.2.0 explicitly. For sing-box v1.14.10,
+the host callback requires `singbox/v1.1.0` or later.
 Run `make xray-providers` for embedded UDP renewal and
 `make xray-mkcp-providers` for the separate paired mKCP lab.
 [Docker and WAN results](../experiments/xray-finalmask/ROTATION.md)
@@ -23,17 +25,17 @@ cover single-worker UDP rotation only.
 
 | Host and revision | What the check exercises | Boundary |
 | --- | --- | --- |
-| [Xray-core v26.12.22](../xray/go.mod) · `cb0b20ee851d` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Experimental `xray/v0.2.0`. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
+| [Xray-core v26.12.22](../xray/go.mod) · `cb0b20ee851d` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Experimental `xray/v0.2.1`. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
 | [Xray-core snapshot](../test/compat/check.sh) · `900fb489636b` | `make xray-main` repeats vet and race tests on the same adapter source with the local core. | Fixed regression test on an earlier commit. |
 | [Xray-core v26.11.9](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray) · `676eaf66f8f0` | Published `xray/v0.1.2` uses the older outbound manager and `transport.Link`. | Historical release. See [migration](migration.md) before updating the embedded host. |
-| [sing-box v1.14.10](../singbox/go.mod) | `make singbox` tests registration, lifecycle, fixed-peer UDP and optional exit TCP/UDP. `make check-latest` resolves and prints the current stable dependency in a separate host. | `singbox/v1.0.2`. Fixed-peer mode allows one active view per outbound. Exit mode requires the matching peer, session password and certificate pin. |
+| [sing-box v1.14.10](../singbox/go.mod) | `make singbox` tests static and host callback registration, lifecycle, fixed-peer UDP and optional exit TCP/UDP. `make check-latest` resolves and prints the current stable dependency in a separate host. | `singbox/v1.1.0`. Fixed-peer mode allows one active view per outbound. Exit mode requires the matching peer, session password and certificate pin. |
 | [Mihomo v1.19.35](../test/compat/check.sh) | `make mihomo` links the core and exit packages alongside Mihomo's outbound package. | Build check only. No outbound or traffic test. |
 
 See the [Xray design](xray.md) for the public registration interface, allocation
 budget and the [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718). Upstream
 acceptance is independent of the core release.
 
-## Xray adapter checks on 2026-12-24
+## Xray adapter v0.2.0 checks on 2026-12-24
 
 The v26.12.22 adapter suite passed three times with the race detector
 on macOS arm64 (Go 1.27.2) and Linux arm64 (Go 1.27.5, isolated container).
@@ -44,13 +46,13 @@ used local TURN servers. The earlier WAN results cover a different revision.
 
 ## Xray example modules
 
-Run these commands at the repository root. `make xray-paired` and
-`make xray-finalmask` use loopback and separate Go modules pinned to
-Xray-core v26.12.22.
+Run these commands at the repository root. The paired, dynamic and FinalMask
+examples use separate Go modules pinned to Xray-core v26.12.22.
 
 | Command | Scope | Limit |
 | --- | --- | --- |
-| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | Core v1.1.0 and the experimental fixed-peer adapter. The host signals the restart. |
+| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | The [example manifest](../examples/xray-paired/go.mod) pins Core and the fixed-peer adapter. The host signals the restart. |
+| [`make xray-dynamic`](../examples/xray-dynamic/README.md) | One mKCP stream across three TURN accounts, including fallback after HTTP 429. | Local Core and paired FinalMask on loopback. The issuer and relays run in the example process. |
 | [`make xray-finalmask`](../experiments/xray-finalmask/README.md) | Multiple mKCP clients on one UDP FinalMask listener, explicit and automatic recovery. | The paired mask is independent of Xray's built-in TURN client and the released adapter. |
 | [`make xray-transports`](../experiments/xray-finalmask/TRANSPORTS.md) | Local core with mKCP. Exercises UDP, TCP and verified TLS to TURN. | Temporary local replacement, IPv4 loopback only. |
 | [`make xray-compare`](../experiments/xray-finalmask/RESULTS.md) | Five loopback scenarios on the same [PR #7532 revision](https://github.com/XTLS/Xray-core/pull/7532) `08c59e75ed22`. | Opt-in only. Compiles third-party PR code in a temporary module. |
@@ -60,7 +62,7 @@ Xray-core v26.12.22.
 
 The [CI workflow](../.github/workflows/ci.yml) runs `make check-xray-examples`
 on Ubuntu and macOS. The command compares the selected Xray version in
-both modules with the adapter, checks their manifests, runs vet and race
+all three modules with the adapter, checks their manifests, runs vet and race
 tests, and runs the paired example.
 
 For a separate check against the latest upstream code, `make xray-tip`
@@ -79,7 +81,7 @@ for Mondays at 06:17 UTC.
 | Legacy peers | `make mixed` exercises both directions with `v0.7.0-beta` in Git history. Scope is paired, pinned and authenticated SRTP over local TURN, excluding exit, VPNRouter and packaged clients. |
 | Independent implementation | `make integration` uses Docker, coturn, WireGuard and a separate peer. Verify the HTTP reply and four connections in one group. |
 | Impaired link | `make impairment` expects 95 replies to 100 requests with five deliberate drops on each local relay. Record the first verified reply after explicit handover. |
-| Stability | [Measurements](benchmarks.md) and [sampling instructions](release-v1.md) describe the 24-hour check. Results from earlier revisions do not establish 24-hour stability on v1.1.0. |
+| Stability | [Measurements](benchmarks.md) and [sampling instructions](release-v1.md) describe the 24-hour check. Results from earlier revisions do not establish 24-hour stability on v1.2.0. |
 
 Local checks do not establish WAN performance, independent host coverage,
 compatibility with future engine releases or public proxy availability.

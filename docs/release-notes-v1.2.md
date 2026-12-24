@@ -1,47 +1,67 @@
-# TurnRelay Core v1.2.0 · local release candidate
+# TurnRelay Core v1.2.0
 
-**Unpublished.** These are the targets in [versions.json](../release/versions.json).
-Use the checkout for the [credential examples](providers.md). Installation
-commands in the main README refer to the published versions.
+[Русский](release-notes-v1.2.ru.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-| Target | Changes for embedded Go hosts |
-| --- | --- |
-| Core `v1.2.0` | Select a credential source by name, adapt an HTTPS or WebRTC ICE response, renew expiring leases and switch to a backup. |
-| `xray/v0.2.1` | Update the Core dependency in the staged adapter. The existing Go handler already accepts host configuration. Tested with Xray-core v26.12.22. |
-| `singbox/v1.1.0` | Register a host credential callback with `RegisterOutboundWithFetcher`. Existing static registration stays available. Tested with sing-box v1.14.10. |
+A Go application can now renew temporary TURN credentials without reopening
+its packet socket. If the issuer rate-limits a renewal, the session can keep
+using its current allocation until expiry and then try a backup source.
+The application chooses which issuers and relay endpoints to trust.
 
-## Upgrading an application
+## Install Core
 
-1. Use keyed literals for `provider.Credential`, `turnrelay.TURNEndpoint`
-   and `mux.ServerOptions`. Positional literals can break when fields are
-   added. Static credentials and zero expiry retain the existing policy.
-2. Keep the issuer, endpoint allowlist, secrets and cancellation policy in
-   the host. A source may require a specific transport. Check the planned
-   route against `RequiredTransport`. Use `TURNEndpoint.Source` for ordered
-   fallback. Several source names in one pool do not set failover order.
-3. Check a fresh application reply after renewal. The socket stays open,
-   but datagrams can be lost. An active single worker can skip the randomized
-   handover delay on expiry with a backup route. The optional server setting
-   [SinglePath](api-v1.md#single-worker-listeners) is for listeners where
-   every session has one worker. Keep the default for mixed clients.
-4. Verify rollback with the last published modules and a compatible
-   configuration. Remove options that require the new host callback and
-   restore the previous credential source before downgrading.
+Use Go 1.27 or later in your host module.
 
-[The mKCP example](../examples/xray-dynamic/) embeds the experimental
-paired FinalMask. Stock Xray and sing-box binaries cannot load a Go
+```sh
+go get github.com/romanrublev/turnrelay@v1.2.0
+```
+
+[Configure credential sources](providers.md) with `provider.NewManager`.
+Use `provider/httpturn` to request credentials over HTTPS or `provider/ice`
+to select TURN URLs from a WebRTC ICE server supplied by your application.
+[VK Calls login](vk-calls.md) remains outside Core.
+
+## Upgrading from v1.1.0
+
+1. Name the fields in Go literals for `provider.Credential`,
+   `turnrelay.TURNEndpoint` and `mux.ServerOptions`. Adding fields can break
+   positional literals. Static credentials still work. Leave `ExpiresAt`
+   zero to retain the previous cache policy.
+2. Keep issuer selection, relay allowlists, secrets and request cancellation
+   in your application. Core rejects a route that conflicts with
+   `Credential.RequiredTransport`. For ordered fallback, list routes in
+   `Config.TURNFallbacks` and set `TURNEndpoint.Source` on each dynamic
+   route. Multiple names in `Config.Sources` share a pool without setting
+   the order of failover.
+3. Verify a fresh application reply after renewal. Datagrams can be lost
+   during reconnection. With one worker and a backup route, the client can
+   skip the randomized handover delay on expiry. Enable
+   [`mux.ServerOptions.SinglePath`](api-v1.md#single-worker-listeners)
+   only if every session on that listener uses one worker.
+4. Before rolling back, restore your previous credential source and remove
+   options that require the new host callback. Test that configuration
+   with the previous module versions.
+
+## Embedded engines
+
+The adapters have separate release schedules. The planned `xray/v0.2.1`
+updates the Core dependency. The existing Go handler already accepts host
+configuration. The planned `singbox/v1.1.0` adds `RegisterOutboundWithFetcher`
+alongside static registration. We tested the integrations with Xray-core
+v26.12.22 and sing-box v1.14.10.
+
+[The mKCP example](../examples/xray-dynamic/) uses the experimental paired
+FinalMask on both ends. Stock Xray and sing-box binaries cannot load a Go
 callback from JSON. The host must provide authorized credentials.
-[VK Calls login](vk-calls.md) is outside this release.
 
 ## Validation scope
 
-The [rotation report](../experiments/xray-finalmask/ROTATION.md) records
-the initial cleanup failure, the revised two-container tests and one
-low-volume WAN account change. The WAN trial used one UDP endpoint.
-The [loopback matrix](../experiments/xray-finalmask/PROVIDERS.md) includes
-TCP and TLS. No 24-hour run or public proxy check is claimed for this build.
+In the [two-container tests](../experiments/xray-finalmask/ROTATION.md),
+one allocation remained live after a baseline trial. UDP shutdown now
+gives Pion time to retry a lost release within the existing 250 ms budget.
+All 12 follow-up trials preserved the stream and released both allocations.
 
-Follow the [release checklist](release-v1.md) to stage the three manifests.
-The candidate and final version checks use a temporary module proxy. The
-committed adapter manifests still reference Core v1.1.0 until the new
-Core is published and its checksums can be verified.
+In one low-volume WAN trial, the client switched accounts on a single UDP
+endpoint. The first verified backup echo arrived 737 ms after expiry.
+[Loopback tests](../experiments/xray-finalmask/PROVIDERS.md) also covered
+TCP and TLS. These results do not establish WAN reliability. No 24-hour
+result is available for this release.

@@ -1,14 +1,17 @@
 # Temporary TURN credentials in embedded Go applications
 
-**Unreleased.** Use this checkout for Core and the sing-box adapter.
-The Xray adapter can stay on `xray/v0.2.0`. Core v1.1.0 lacks these
-renewal APIs. Use keyed literals for `provider.Credential` and
+Automatic renewal and named sources require **Core v1.2.0** or later.
+The `xray/v0.2.1` adapter selects this Core version. Existing
+`xray/v0.2.0` hosts can upgrade Core directly. The sing-box callback
+requires `singbox/v1.1.0` or later.
+
+Use keyed literals for `provider.Credential` and
 `turnrelay.TURNEndpoint` when upgrading. Hosts building a mux server
 should also use keyed literals for [`mux.ServerOptions`](api-v1.md#single-worker-listeners).
 
 Your Go application obtains credentials from an authorized issuer. The
 manager selects the callback by name and Core renews the TURN allocation.
-This checkout includes no VK Calls login or call-link exchange. A stock
+Core includes no VK Calls login or call-link exchange. A stock
 Xray or sing-box binary cannot load a Go callback from JSON.
 
 ## Obtain credentials over HTTPS
@@ -109,13 +112,15 @@ See [VK Calls and the v0.7.0-beta migration](vk-calls.md).
 
 ## Configure two sources
 
-In a separate Go host module, point Core at this checkout. Add the second
-replacement only when building with the local sing-box adapter.
+In your Go 1.27 host module, install Core and the adapter you use.
+For a local checkout, follow the [development instructions](migration.md#build-locally).
 
 ```sh
-root=/absolute/path/to/turnrelay
-go mod edit -replace=github.com/romanrublev/turnrelay="$root"
-go mod edit -replace=github.com/romanrublev/turnrelay/singbox="$root/singbox"
+go get github.com/romanrublev/turnrelay@v1.2.0
+# For embedded Xray
+go get github.com/romanrublev/turnrelay/xray@v0.2.1
+# For embedded sing-box
+go get github.com/romanrublev/turnrelay/singbox@v1.1.0
 ```
 
 Add the imports you use, then run `go mod tidy`. The following configuration

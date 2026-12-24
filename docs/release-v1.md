@@ -2,11 +2,11 @@
 
 [Release notes](release-notes-v1.2.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-The unpublished v1.2.0 target covers the Go library. The adapters use separate tags
+Core v1.2.0 covers the Go library. The adapters use separate tags
 and require registration by the host. The release does not imply
 upstream acceptance.
 
-No 24-hour result is available for this candidate. Earlier runs use different
+No 24-hour result is available for v1.2.0. Earlier runs use different
 worker and socket shutdown logic. Run `TRIALS=1 RACE=1 make xray-transports`
 for a separate local check of the UDP, TCP and TLS paths.
 [`TestSoak`](../benchmark_test.go) checks steady loopback echoes without
@@ -63,8 +63,8 @@ while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-so
 ## Prepare local manifests
 
 [versions.json](../release/versions.json) records the module versions.
-The checked-in adapters still require published Core v1.1.0
-(`adapter_core`). The candidate and release checks substitute the intended
+Before the new Core tag is available, set `adapter_core` to the published
+Core version required by both checked-in adapters. The candidate and release checks substitute the intended
 Core version in temporary adapter manifests. Keep [development replacements](migration.md#build-locally)
 in the local host. The checks use separate temporary projects without host
 replacements.
@@ -108,7 +108,7 @@ Verify the root import first. For each adapter, check the staged manifest,
 remove any development replacement, run `go mod tidy` against the real root,
 review the sums and repeat tests from a clean host before tagging. Verify
 the [versioned imports](migration.md#install-the-release) from fresh Go
-modules after each tag. The proposed tags are `v1.2.0`, `xray/v0.2.1` and
+modules after each tag. The tags for this release are `v1.2.0`, `xray/v0.2.1` and
 `singbox/v1.1.0`. After Core is available, update both adapter pins and
 sums, remove `adapter_core` from the version file and rerun the rehearsal
 on the new revision. Publish only after explicit approval.
