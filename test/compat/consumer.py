@@ -11,6 +11,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 CORE = 'github.com/romanrublev/turnrelay'
 RELEASE = json.loads((ROOT / 'release/versions.json').read_text())
+# Until the new core is published, adapter go.mod files must still resolve
+# against a public version. Only temporary manifests use the upcoming pin.
+ADAPTER_CORE = RELEASE.pop('adapter_core', RELEASE['core'])
 ADAPTERS = ('xray', 'singbox')
 
 
@@ -18,7 +21,7 @@ def versions_for(mode):
     if mode == 'candidate':
         return {key: version + '-rc.1' for key, version in RELEASE.items()}
     if mode == 'development':
-        return dict(core=RELEASE['core'], **dict.fromkeys(ADAPTERS, 'v0.0.0'))
+        return dict(core=ADAPTER_CORE, **dict.fromkeys(ADAPTERS, 'v0.0.0'))
     return RELEASE
 
 
@@ -34,8 +37,8 @@ def prepare_manifest(source, module, manifest, mode, root_version):
         raise ValueError(f'wrong module path in {source.name}')
     if source != ROOT:
         requirements = {r['Path']: r['Version'] for r in parsed['Require']}
-        if requirements.get(CORE) != RELEASE['core']:
-            raise ValueError(f'{module} must require {CORE}@{RELEASE["core"]}')
+        if requirements.get(CORE) != ADAPTER_CORE:
+            raise ValueError(f'{module} must require {CORE}@{ADAPTER_CORE}')
         for rule in parsed.get('Replace') or []:
             if rule['Old'] != {'Path': CORE} or rule['New'] != {'Path': '..'}:
                 raise ValueError(f'unexpected replacement in {module}')
@@ -113,6 +116,15 @@ def stage_manifests(proxy, revision):
     print(f'Unpublished local manifests: {target}')
 
 
+def seed_external_sums(host, source):
+    # A fresh module cache otherwise contacts sum.golang.org even with
+    # GOPROXY=off. Reuse trusted dependency hashes, never any previous
+    # hashes for our own modules, whose local copies are being tested.
+    sums = (source / 'go.sum').read_text().splitlines(keepends=True)
+    (host / 'go.sum').write_text(''.join(
+        line for line in sums if not line.startswith((CORE + ' ', CORE + '/'))))
+
+
 def check(mode, stage=False):
     versions = versions_for(mode)
     revision = clean_revision() if stage else None
@@ -135,12 +147,17 @@ def check(mode, stage=False):
             host.mkdir()
             (host / 'go.mod').write_text(
                 f'module example.org/{component}host\n\ngo 1.27.0\n\nrequire {module} {version}\n')
+            if upstream == 'off':
+                seed_external_sums(host, ROOT if component == 'core' else ROOT / component)
             # Populate the fresh cache from this checkout alone before allowing
             # fallback to the user's cache and upstream for other dependencies.
             expected = {CORE: versions['core'], module: version}
             subprocess.run(['go', 'mod', 'download', *(f'{k}@{v}' for k, v in expected.items())],
                            env=dict(env, GOPROXY=proxy.as_uri()), cwd=host, check=True)
-            subprocess.run(['go', 'test', '-mod=mod', '-race', '-count=1', module],
+            packages = [module]
+            if component == 'core':
+                packages.append(f'{CORE}/provider/...')
+            subprocess.run(['go', 'test', '-mod=mod', '-race', '-count=1', *packages],
                            env=env, cwd=host, check=True)
             for name, want in expected.items():
                 selected = json.loads(subprocess.check_output(

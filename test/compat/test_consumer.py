@@ -18,7 +18,7 @@ class ManifestTests(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
         self.core = consumer.CORE
-        self.version = consumer.RELEASE['core']
+        self.version = consumer.ADAPTER_CORE
         self.adapter = self.root / 'xray'
         self.adapter.mkdir()
         self.original = (f'module {self.core}/xray\n\nrequire {self.core} {self.version}\n\n'
@@ -44,10 +44,31 @@ class ManifestTests(unittest.TestCase):
 
     def test_versions_in_copies_only(self):
         self.assertEqual(self.prepare(self.original, 'development'), self.original)
-        for mode, version in [('candidate', self.version + '-rc.1'), ('release', self.version)]:
+        release = consumer.RELEASE['core']
+        for mode, version in [('candidate', release + '-rc.1'), ('release', release)]:
             copy = self.prepare(self.original, mode)
             self.assertIn(f'require {self.core} {version}\n', copy)
             self.assertNotIn('replace', copy)
+
+    def test_upcoming_release_without_development_replace(self):
+        manifest = self.original.split('replace')[0]
+        with patch.dict(consumer.RELEASE, core='v1.99.0'):
+            self.assertEqual(consumer.versions_for('development')['core'], self.version)
+            self.assertEqual(self.prepare(manifest, 'development'), manifest)
+            for mode, suffix in [('candidate', '-rc.1'), ('release', '')]:
+                actual = self.prepare(manifest, mode)
+                self.assertIn(f'require {self.core} v1.99.0{suffix}\n', actual)
+                self.assertNotIn('replace', actual)
+                self.assertEqual(set(consumer.versions_for(mode)), {'core', 'xray', 'singbox'})
+
+    def test_offline_host_reuses_only_external_hashes(self):
+        external = 'example.org/dependency v1.2.3 h1:checksum\n'
+        source = self.adapter / 'go.sum'
+        source.write_text(f'{self.core} v1.1.0 h1:published\n'
+                          f'{self.core}/xray v0.2.0/go.mod h1:published\n' + external)
+        consumer.seed_external_sums(self.root, self.adapter)
+        self.assertEqual((self.root / 'go.sum').read_text(), external)
+        self.assertIn('published', source.read_text())
 
     def test_reject_manifest_drift(self):
         for old, new in [('/xray', '/wrong'), (self.version, 'v0.0.0'), ('..', '../wrong')]:
@@ -70,7 +91,7 @@ class ManifestTests(unittest.TestCase):
         index = json.loads((out / 'manifest.json').read_text())
         self.assertEqual(index['status'], 'unpublished')
         self.assertEqual({m['tag'] for m in index['modules'].values()},
-                         {self.version, 'xray/' + consumer.RELEASE['xray'],
+                         {consumer.RELEASE['core'], 'xray/' + consumer.RELEASE['xray'],
                           'singbox/' + consumer.RELEASE['singbox']})
         for module in index['modules'].values():
             data = (out / module['manifest']).read_bytes()
