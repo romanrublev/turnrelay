@@ -14,7 +14,6 @@ import (
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/outbound"
 )
 
 type flow struct {
@@ -69,8 +68,7 @@ func startXray(ctx context.Context, cfg turnrelay.Config, flows *[2]flow) (_ *co
 			}
 		}
 	}()
-	manager := v.GetFeature(outbound.ManagerType()).(outbound.Manager)
-	if err := manager.AddHandler(ctx, h); err != nil {
+	if err := v.Outbound.AddHandler(ctx, h); err != nil {
 		return nil, err
 	}
 	if err := v.Start(); err != nil {

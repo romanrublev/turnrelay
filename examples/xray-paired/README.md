@@ -1,6 +1,6 @@
 # Two embedded Xray UDP flows through local TURN
 
-Run this directory as a standalone Go 1.27 module.
+Run the example from this directory in a full repository checkout with Go 1.27.
 
 ```sh
 go run .
@@ -9,8 +9,13 @@ go run .
 The first build may download dependencies. The program itself uses only
 IPv4 loopback, ephemeral UDP ports, fresh passwords and an in-memory DTLS
 certificate. It needs no external TURN service, Xray executable or config
-file. [go.mod](go.mod) selects the published TurnRelay Core v1.1.0 and
-Xray adapter v0.1.2 with the Xray-core v26.11.9 snapshot at `676eaf66f8f0`.
+file.
+
+[go.mod](go.mod) pins TurnRelay Core v1.1.0 and Xray-core v26.12.22
+(`cb0b20ee851d`). The published adapter v0.1.2 uses the previous Xray API.
+Until the updated adapter is released, this example keeps the v0.1.2
+requirement and uses a local `replace` to build [../../xray](../../xray)
+from the same checkout.
 
 ### What to expect
 
