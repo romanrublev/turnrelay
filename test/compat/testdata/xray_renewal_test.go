@@ -4,7 +4,10 @@ package xray_test
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,7 +15,7 @@ import (
 	"github.com/romanrublev/turnrelay"
 	"github.com/romanrublev/turnrelay/mux"
 	"github.com/romanrublev/turnrelay/provider"
-	"github.com/romanrublev/turnrelay/provider/static"
+	"github.com/romanrublev/turnrelay/provider/httpturn"
 	"github.com/romanrublev/turnrelay/relay/turntest"
 	xnet "github.com/xtls/xray-core/common/net"
 )
@@ -21,16 +24,21 @@ func TestEmbeddedProviderRenewal(t *testing.T) {
 	first, peer, cfg := pairedRelay(t)
 	next := turntest.Start(t)
 	var calls atomic.Int32
-	manager, err := provider.NewManager(map[string]provider.Fetcher{
-		"paired": func(ctx context.Context, id string) (provider.Credential, error) {
-			if calls.Add(1) == 1 {
-				c, err := static.New(first.Addr(), first.Username, first.Password)(ctx, id)
-				c.ExpiresAt = c.FetchedAt.Add(8 * time.Second)
-				return c, err
-			}
-			return static.New(next.Addr(), next.Username, next.Password)(ctx, id)
-		},
+	issuer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		relay, ttl := first, 8
+		if calls.Add(1) > 1 {
+			relay, ttl = next, 60
+		}
+		fmt.Fprintf(w, `{"username":%q,"password":%q,"relays":[%q],"ttl":%d}`, relay.Username, relay.Password, relay.Addr(), ttl)
+	}))
+	t.Cleanup(issuer.Close)
+	fetch, err := httpturn.New(httpturn.Options{
+		Endpoint: issuer.URL, Client: issuer.Client(), AllowedRelays: []string{first.Addr(), next.Addr()},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := provider.NewManager(map[string]provider.Fetcher{"paired": fetch})
 	if err != nil {
 		t.Fatal(err)
 	}
