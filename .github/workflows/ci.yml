@@ -24,6 +24,7 @@ jobs:
             singbox/go.sum
             xray/go.sum
             examples/xray-paired/go.sum
+            examples/xray-dynamic/go.sum
             experiments/xray-finalmask/go.sum
       - run: make check
       - run: make check-xray-examples

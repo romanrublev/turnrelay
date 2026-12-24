@@ -16,4 +16,5 @@ trials=${TRIALS:-1}
 case "$trials" in
     0*|*[!0-9]*|????*) echo "TRIALS must be in 1..999" >&2; exit 2 ;;
 esac
+go vet -mod=readonly .
 go test -mod=readonly -race -v -count="$trials" -timeout="$((60 * trials))s" -run '^TestMKCP(DynamicProviders|SharedIssuer)$' .

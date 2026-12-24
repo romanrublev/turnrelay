@@ -85,10 +85,11 @@ xray-nodes:
 check-xray-examples:
 	@set -e; export GOWORK=off; \
 	pin=$$(cd xray && go list -mod=readonly -m github.com/xtls/xray-core); \
-	for dir in examples/xray-paired experiments/xray-finalmask; do \
+	for dir in examples/xray-paired examples/xray-dynamic experiments/xray-finalmask; do \
 		selected=$$(cd "$$dir" && go list -mod=readonly -m github.com/xtls/xray-core); \
 		[ "$$selected" = "$$pin" ] || { echo "$$dir selects $$selected, expected $$pin" >&2; exit 1; }; \
 		(cd "$$dir" && go mod tidy -diff && go mod verify && go vet -mod=readonly ./...); \
 	done
 	cd examples/xray-paired && GOWORK=off go test -mod=readonly -race -count=1 -timeout=90s ./...
-	$(MAKE) xray-paired xray-finalmask
+	cd examples/xray-dynamic && GOWORK=off go test -mod=readonly -race -count=1 -timeout=90s ./...
+	$(MAKE) xray-paired xray-finalmask xray-mkcp-providers
