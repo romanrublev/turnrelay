@@ -123,18 +123,20 @@ type Pool struct {
 	fetch Fetcher
 	o     Options
 
-	mu          sync.Mutex
-	slots       map[int]*slot
-	badRelays   map[string]time.Time // relay URL -> cooldown expiry
-	fetchGate   chan struct{}        // one fetch at a time
-	lastFetch   time.Time
-	pausedUntil time.Time
-	lastErr     error
+	mu             sync.Mutex
+	slots          map[int]*slot
+	badRelays      map[string]time.Time // relay URL -> cooldown expiry
+	defaultSpacing bool
+	fetchGate      chan struct{} // one fetch at a time
+	lastFetch      time.Time
+	pausedUntil    time.Time
+	lastErr        error
 }
 
 func New(f Fetcher, o Options) *Pool {
+	defaultSpacing := o.CooldownMin == 0 && o.CooldownMax == 0
 	o.defaults()
-	return &Pool{fetchGate: make(chan struct{}, 1), fetch: f, o: o, slots: map[int]*slot{}, badRelays: map[string]time.Time{}}
+	return &Pool{defaultSpacing: defaultSpacing, fetchGate: make(chan struct{}, 1), fetch: f, o: o, slots: map[int]*slot{}, badRelays: map[string]time.Time{}}
 }
 
 func (p *Pool) linkFor(s int) string { return p.o.Links[s%len(p.o.Links)] }
@@ -338,6 +340,11 @@ func (p *Pool) fetchInto(ctx context.Context, id int, expected *slot) error {
 		if p.o.CooldownMax > p.o.CooldownMin {
 			wait += time.Duration(rand.Int64N(int64(p.o.CooldownMax - p.o.CooldownMin)))
 		}
+		// Do not let the default jitter consume a short lease's entire
+		// renewal window. Explicit spacing and rate limits still apply.
+		if expected != nil && p.defaultSpacing && !expected.cred.ExpiresAt.IsZero() {
+			wait = time.Second
+		}
 		if rem := wait - p.o.Now().Sub(p.lastFetch); rem > 0 {
 			if err := p.o.Sleep(ctx, rem); err != nil {
 				return err
@@ -356,6 +363,12 @@ func (p *Pool) fetchInto(ctx context.Context, id int, expected *slot) error {
 		err = provider.ErrInvalidCredential
 	}
 	p.mu.Lock()
+	// A cached response with an unchanged expiry can appear fresh when
+	// stamped with a later FetchedAt. Keep serving the old allocation.
+	if old := p.slots[id]; err == nil && old != nil && !old.cred.ExpiresAt.IsZero() &&
+		!p.lastFetch.Before(old.cred.RefreshAt()) && !cred.ExpiresAt.IsZero() && !cred.ExpiresAt.After(old.cred.ExpiresAt) {
+		err = provider.ErrInvalidCredential
+	}
 	if err != nil {
 		p.lastErr = err
 		if errors.Is(err, provider.ErrRateLimited) {
