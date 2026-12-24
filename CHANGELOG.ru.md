@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md) · [Описание релиза](docs/release-notes-v1.1.ru.md) · [Переход и откат](docs/migration.md)
 
+## Ещё не выпущено · адаптер Xray
+
+- Обновили адаптер, парный пример и стенд FinalMask до Xray-core v26.12.22.
+  Приложение регистрирует обработчик через `v.Outbound.AddHandler`.
+  При прямом вызове `Handler.Dispatch` нужно передавать `*buf.Link`.
+  Для Xray-core v26.11.9 оставьте `xray/v0.1.2`.
+
 ## Core v1.1.0 · 22 декабря 2026 года
 
 - Добавили TLS с проверкой сертификата и явный выбор UDP, TCP или TLS

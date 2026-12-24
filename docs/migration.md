@@ -28,7 +28,10 @@ go get github.com/romanrublev/turnrelay/xray@v0.1.2
 ```
 
 The adapters use separate Git tags, `singbox/v1.0.2` and `xray/v0.1.2`.
-Register the selected adapter in Go as described [below](#build-the-host).
+For Xray-core v26.11.9 use the [registration example at the published tag](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray).
+For v26.12.22 build the adapter locally as described below. Register via
+`v.Outbound.AddHandler` and update any direct `Dispatch` calls to use
+`*buf.Link` from `github.com/xtls/xray-core/common/buf`.
 
 ## Build locally
 

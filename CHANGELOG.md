@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.1.md) · [Migration and rollback](docs/migration.md)
 
+## Unreleased · Xray adapter
+
+- Updated the adapter, paired example and FinalMask lab to Xray-core v26.12.22.
+  Embedded hosts register handlers via `v.Outbound.AddHandler`.
+  Direct callers of `Handler.Dispatch` must pass `*buf.Link`.
+  For Xray-core v26.11.9, keep `xray/v0.1.2`.
+
 ## Core v1.1.0 · 22 December 2026
 
 - Choose UDP, TCP or verified TLS to TURN. A session can move through an

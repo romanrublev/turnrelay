@@ -10,8 +10,10 @@ credentials or third-party endpoints in tests, fixtures or logs.
 | --- | --- |
 | `make check` | Vet, race tests, core build, dependency boundary and manifest checks in all three modules |
 | `make api-check` | Compare [public declarations](docs/api-v1.md) and run a separate host under the race detector. Review all changes before updating the snapshot with `go run ./test/compat/testdata/api`. |
-| `make xray` | Embedded Xray v26.11.9 and local peer |
-| `make xray-main` | Pinned Xray development snapshot, temporary adapter patch |
+| `make xray` | Embedded Xray v26.12.22 and local peer |
+| `make xray-main` | Same adapter on the earlier Xray snapshot `900fb489636b` |
+| `make check-xray-examples` | Verify matching Xray versions, vet and race-test the paired example and FinalMask lab |
+| `make xray-tip` | Resolve upstream main once and test the adapter and FinalMask lab on that revision |
 | `make singbox check-latest` | Pinned and latest stable sing-box |
 | `make consumers` | Python 3, Git and Go. Tests checked-in package contents via an isolated file proxy. Stage new files before running. |
 | `make candidate` | Simulate versioned imports without local replacements in the temporary manifests. |

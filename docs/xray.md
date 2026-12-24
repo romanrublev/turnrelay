@@ -1,23 +1,23 @@
 # Xray-core integration decision
 
-The [external outbound](../xray/README.md) pairs Core v1.1.0 with the
-experimental `xray/v0.1.2` Go module. Register it in an embedded Xray-core
-v26.11.9 instance. Stock JSON alone cannot load it. No issue, patch or PR
-has been sent to XTLS.
+The [external outbound](../xray/README.md) in this checkout pairs
+Core v1.1.0 with embedded Xray-core [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)
+(`cb0b20ee851d`). Register it in Go. Stock JSON alone cannot load it.
+The published `xray/v0.1.2` targets v26.11.9.
 
 ## Try the paired outbound
 
 From the repository root with Go 1.27, run `make xray-paired` or
-`(cd examples/xray-paired && go run .)`. The [standalone example](../examples/xray-paired/README.md)
-uses the published modules. It checks replies on two independent Xray UDP
-flows before and after restarting a local Pion TURN server. The host retains
+`(cd examples/xray-paired && go run .)`. The [paired example](../examples/xray-paired/README.md)
+uses the local adapter and published Core v1.1.0. It checks replies on
+two independent Xray UDP flows before and after restarting a local Pion TURN server. The host retains
 a dialer per flow and signals `Handover` explicitly. A successful TurnRelay
 write only confirms queueing. Check an application reply after switching paths.
 
 ## Try UDP FinalMask separately
 
 `make xray-finalmask` runs the [loopback mKCP experiment](../experiments/xray-finalmask/README.md)
-with client and server on the pinned Xray `main` snapshot `900fb489636b`.
+with client and server on Xray-core v26.12.22.
 Independent clients share one mKCP listener. The tests cover explicit
 handover, the legacy three-second TURN socket timeout and a separate
 opt-in `ClientWithRecovery` that checks for fresh replies from the exit.
@@ -40,17 +40,16 @@ identifier. Do not use it to grant localhost privileges or attribute
 traffic to an IP. The experiment excludes arbitrary UDP destinations and
 stock JSON configuration.
 
-The experiment and the outbound have separate Go modules and Xray versions.
-Use `make xray-main` for the outbound compatibility check on the same
-snapshot. That check applies an adapter patch in a temporary directory.
-It does not exercise FinalMask.
+The experiment and the outbound have separate Go modules.
+`make check-xray-examples` verifies that the two examples and the adapter
+resolve the same Xray version. The historical comparison below continues
+to use the original PR commit.
 
 ## Why an external outbound
 
-[XTLS/Xray-core #7532](https://github.com/XTLS/Xray-core/pull/7532) discusses
-a standard TURN allocation for UDP. The maintainer
-[suggested UDP FinalMask](https://github.com/XTLS/Xray-core/pull/7532#issuecomment-7278188198).
-That is a useful baseline for standard UDP destinations.
+Xray-core v26.12.22 includes the [client-side TURN mask](https://github.com/XTLS/Xray-core/tree/v26.12.22/transport/internet/finalmask/turn)
+from [#7532](https://github.com/XTLS/Xray-core/pull/7532).
+Use that path for standard TURN allocations to UDP destinations.
 
 TurnRelay owns a session with one specific remote node. The node speaks
 TurnRelay framing, including session and probe messages. Passing arbitrary
@@ -67,10 +66,10 @@ sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
 - [Adapter tests](../xray/handler_test.go) cover isolation, rejection of
   other destinations, cancellation, shutdown and blocked setup. The adapter
   cannot make a factory that ignores context cancellable.
-- Stable v26.11.9 uses `features/outbound` and `transport.Link`. The
-  [pinned development revision](https://github.com/XTLS/Xray-core/tree/900fb489636b89cb83a7f95c2793b08757f2b0bb)
-  exposes the manager on the instance and uses `buf.Link`. The compatibility
-  check patches a temporary **adapter** copy. No fork of Xray is required.
+- Xray v26.12.22 exposes `v.Outbound` and `v.Dispatcher` on the instance.
+  The handler implements `app/outbound.Handler` with `*buf.Link`.
+  `make xray-main` repeats the adapter tests on snapshot `900fb489636b`
+  with the same Go source. `make xray-tip` checks the current upstream branch.
 - The released outbound supports fixed-peer UDP only. It has no TCP or
   FinalMask support. Neither loopback exercise measures WAN recovery.
 
@@ -78,8 +77,11 @@ sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
 
 The [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718) asks whether an
 external UDP mask may supply a stable logical peer address to mKCP.
-We propose keeping the implementation and tests in TurnRelay. On
-2026-12-21 [#7532](https://github.com/XTLS/Xray-core/pull/7532) was open at
+The [follow-up](https://github.com/XTLS/Xray-core/discussions/7718#discussioncomment-20689058)
+proposes TCP and TLS for the built-in TURN client. The paired mask and
+its tests stay in TurnRelay.
+
+On 2026-12-21 [#7532](https://github.com/XTLS/Xray-core/pull/7532) was open at
 `08c59e75ed22`. Its [author's update](https://github.com/XTLS/Xray-core/pull/7532#issuecomment-7795352915)
 describes the move to the owner context and server-specific credentials.
 The [loopback comparison](../experiments/xray-finalmask/RESULTS.md)

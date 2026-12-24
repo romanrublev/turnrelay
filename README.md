@@ -15,7 +15,7 @@ reordered during the switch.
 
 **Core v1.1.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
-The external Go adapters are [`xray/v0.1.2`](xray/README.md) (experimental)
+The published Go adapters are [`xray/v0.1.2`](xray/README.md) (experimental)
 and [`singbox/v1.0.2`](singbox/README.md). Register one in your Go host.
 Stock Xray-core and sing-box binaries cannot load these adapters from JSON.
 
@@ -30,7 +30,7 @@ make xray-paired
 ```
 
 Or run `(cd examples/xray-paired && go run .)`. The example embeds Xray-core
-v26.11.9, opens two independent UDP flows and checks replies on each before
+v26.12.22, opens two independent UDP flows and checks replies on each before
 and after a relay restart. The host explicitly calls `Handover` for both
 flows. Look for two distinct sessions before the restart, the same sessions
 after handover and zero active workers on shutdown. This exercise doesn't
@@ -38,7 +38,7 @@ test automatic outage detection.
 
 The [UDP FinalMask experiment](experiments/xray-finalmask/README.md)
 connects multiple clients to one mKCP listener and tests automatic
-recovery after a loopback TURN restart. It pins Xray `900fb489636b`
+recovery after a loopback TURN restart. It pins Xray v26.12.22
 and requires a C compiler for race detection.
 
 ```sh
@@ -63,12 +63,15 @@ Add the core to your module. Pick an optional adapter if you embed an engine.
 ```sh
 go get github.com/romanrublev/turnrelay@v1.1.0
 
-# Embedded Xray-core
+# Embedded Xray-core v26.11.9
 go get github.com/romanrublev/turnrelay/xray@v0.1.2
 
 # Embedded sing-box
 go get github.com/romanrublev/turnrelay/singbox@v1.0.2
 ```
+
+For Xray-core **v26.12.22**, use the [local adapter](xray/README.md#register-a-handler)
+from this checkout. Its new registration API is unreleased.
 
 ## How it works
 
@@ -92,8 +95,8 @@ flowchart LR
 
 | Host | Verified locally on macOS arm64 | How to use it |
 | --- | --- | --- |
-| [Xray-core v26.11.9](xray/README.md) | Real dispatcher, two-way UDP over local Pion TURN, two isolated flows across a host-signaled restart | Register the experimental Go outbound in an embedded instance |
-| [Xray snapshot 900fb489636b](xray/compat/900fb489636b.patch) | Same tests after adapting to the changed Xray API | `make xray-main` applies a patch to a temporary copy of our adapter |
+| [Xray-core v26.12.22](xray/README.md) | Real dispatcher, two-way UDP over local Pion TURN, two isolated flows across a host-signaled restart | Register the experimental Go outbound in an embedded instance |
+| [Xray snapshot 900fb489636b](test/compat/check.sh) | Same tests with the local core on an earlier commit | `make xray-main` uses the same adapter source |
 | [sing-box 1.14.10](singbox/README.md) | Outbound registry, lifecycle, fixed-peer UDP and optional exit TCP/UDP | Register the external Go module |
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
