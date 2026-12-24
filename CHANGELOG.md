@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Added an [embedded Xray mKCP example](examples/xray-dynamic/) with
+  automatic account rotation and backup selection. Tests cover two clients
+  sharing one rate limit.
+
 - Added `provider/httpturn` for trusted HTTPS issuers and `provider/ice`
   for issued WebRTC server lists. Core checks `Credential.RequiredTransport`
   before connecting. Scheduled renewals reject repeated expiry timestamps.

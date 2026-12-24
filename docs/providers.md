@@ -207,6 +207,11 @@ that calls `turnrelay.OpenPacket(flow, cfg)`. Each UDP flow has a separate
 session. Run `make xray-providers` from this checkout to test a real embedded
 Xray flow through a local HTTPS issuer and two loopback TURN servers with the pinned Xray version.
 
+For a persistent mKCP stream, run the separate [paired FinalMask example](../examples/xray-dynamic/README.md)
+with `make xray-dynamic`. It changes credentials and relays while keeping
+the original client and server connections. The [provider tests](../experiments/xray-finalmask/PROVIDERS.md)
+exercise single-client and shared-source recovery.
+
 **sing-box.** In the [Go registry example](../singbox/README.md), call
 `singbox.RegisterOutboundWithFetcher(registry, m.Fetch)` with your manager.
 Set `"provider": "host"` and use the registered source ID as the outbound

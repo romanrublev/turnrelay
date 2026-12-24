@@ -55,6 +55,10 @@ or use [an existing WebRTC issuer](docs/providers.md#adapt-an-existing-webrtc-is
 Run `make xray-providers` to test an Xray UDP flow through a local HTTPS
 issuer and two TURN servers before and after renewal.
 
+Run [`make xray-dynamic`](examples/xray-dynamic/README.md) to keep one mKCP
+stream open across three TURN accounts. The [provider tests](experiments/xray-finalmask/PROVIDERS.md)
+cover automatic renewal and failover over UDP, TCP and verified TLS.
+
 [Two-node tests with delay and loss](experiments/xray-finalmask/NODES.md) compare end-to-end recovery and socket timeouts.
 
 [Compare the paths](experiments/xray-finalmask/RESULTS.md) with direct

@@ -24,6 +24,11 @@ UDP, TCP and verified TLS to TURN. Run `make xray-transports` separately.
 The default module uses published Core v1.1.0. Historical results identify
 the Core version used in each trial.
 
+The [dynamic example](../../examples/xray-dynamic/README.md) uses three
+independent TURN accounts and a local HTTPS issuer. Run `make xray-dynamic`
+at the repository root. See [renewal and shared rate limits](PROVIDERS.md)
+for test results with one and two clients.
+
 ## Reproduce
 
 From the repository root with Go 1.27 and a C compiler, run
