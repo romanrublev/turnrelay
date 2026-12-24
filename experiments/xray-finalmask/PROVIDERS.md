@@ -14,6 +14,9 @@ Core dependency. The tests use Go 1.27, a C compiler and Xray-core
 v26.12.22 (`cb0b20ee851d`). All sockets are local. When the module cache
 is populated, use `GOPROXY=off` to disable downloads.
 
+The suite also rehearses [account rotation](ROTATION.md) with a loopback
+subprocess. The isolated Docker and WAN runs require separate commands.
+
 ## What changes during a stream
 
 [One client](testdata/providers/rotation_test.go) uses a named primary

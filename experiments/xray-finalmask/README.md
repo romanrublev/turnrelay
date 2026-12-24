@@ -27,7 +27,8 @@ the Core version used in each trial.
 The [dynamic example](../../examples/xray-dynamic/README.md) uses three
 independent TURN accounts and a local HTTPS issuer. Run `make xray-dynamic`
 at the repository root. See [renewal and shared rate limits](PROVIDERS.md)
-for test results with one and two clients.
+for test results with one and two clients. See [rotation under loss and on
+a WAN](ROTATION.md) for the single-worker UDP trials.
 
 ## Reproduce
 

@@ -115,3 +115,34 @@ nonzero test exit invalidates a pass even if the client printed a sample.
   recovery times. Keep local rehearsals separate. Report the full range
   for small samples. No claim follows about surviving exit restarts,
   client IP changes, long outages or multiple public relay services.
+
+## Account rotation
+
+[The rotation trial](ROTATION.md) uses two ephemeral accounts on the
+same endpoint. Rehearse locally with `make xray-mkcp-providers` from the
+repository root. This includes `TestWANDynamicLoopback` and needs no SSH.
+
+For an authorized dedicated host, use the same host checks, staging and
+cleanup as above. Before building either end, prepare the local module
+below in a private temporary directory. Run the existing **Run on a
+dedicated test host** subshell from that directory, changing only
+`-run '^TestWAN$'` to `-run '^TestWANDynamic$'`. Verify the port is free
+immediately before starting and after cleanup. Remove the local staging
+files when finished.
+
+```sh
+# Start in experiments/xray-finalmask.
+core=$(cd ../.. && pwd)
+lab=$(mktemp -d)
+cp go.mod go.sum ./*.go "$lab/"
+cp testdata/providers/wan_test.go "$lab/dynamic_wan_test.go"
+cd "$lab"
+export GOWORK=off
+go mod edit -replace="github.com/romanrublev/turnrelay=$core"
+go test -mod=readonly -race -count=1 -run '^TestWANDynamicLoopback$' .
+```
+
+Both binaries must include the extra test file. The ordinary fixture
+rejects a dynamic request. The rotation check requires a single stream,
+one worker restart, one allocation per account and both allocations
+released. It does not restart the remote relay or run a bandwidth test.
