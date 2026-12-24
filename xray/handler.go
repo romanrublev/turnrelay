@@ -9,13 +9,12 @@ import (
 	"net/netip"
 	"sync"
 
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/transport"
 )
 
 // ErrTarget indicates a destination other than the configured UDP peer.
@@ -82,7 +81,7 @@ func (h *Handler) matches(dest xnet.Destination) bool {
 
 // Dispatch serves a single interruptible Xray link. Xray reports asynchronous
 // failures via session.TrackedConnectionError and termination of the link.
-func (h *Handler) Dispatch(ctx context.Context, link *transport.Link) {
+func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 	h.mu.Lock()
 	closed := h.lifetime.Err() != nil
 	if !closed {

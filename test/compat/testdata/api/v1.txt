@@ -332,7 +332,7 @@ package github.com/romanrublev/turnrelay/xray xray
 var ErrTarget error
 type Handler struct (comparable=false)
 func (*Handler).Close() error
-func (*Handler).Dispatch(ctx context.Context, link *github.com/xtls/xray-core/transport.Link)
+func (*Handler).Dispatch(ctx context.Context, link *github.com/xtls/xray-core/common/buf.Link)
 func (*Handler).ProxySettings() *github.com/xtls/xray-core/common/serial.TypedMessage
 func (*Handler).SenderSettings() *github.com/xtls/xray-core/common/serial.TypedMessage
 func (*Handler).Start() error

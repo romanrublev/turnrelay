@@ -3,6 +3,6 @@ Copyright (c) 2026 Roman Rublev
 GNU General Public License v3.0. See LICENSE.
 
 This adapter uses public Go interfaces of XTLS/Xray-core, a separate
-dependency under the Mozilla Public License 2.0. The compatibility patch
-changes this adapter only. Xray-core source files are not included.
+dependency under the Mozilla Public License 2.0. Xray-core source files
+are not included.
 See the TurnRelay core module's docs/attribution.md for build-specific checks.

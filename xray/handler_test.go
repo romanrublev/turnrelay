@@ -18,8 +18,6 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/routing"
 )
 
 func start(t *testing.T, peer net.Addr, open xray.OpenPacket) *core.Instance {
@@ -37,8 +35,7 @@ func start(t *testing.T, peer net.Addr, open xray.OpenPacket) *core.Instance {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = v.Close() })
-	manager := v.GetFeature(outbound.ManagerType()).(outbound.Manager)
-	if err := manager.AddHandler(t.Context(), h); err != nil {
+	if err := v.Outbound.AddHandler(t.Context(), h); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.Start(); err != nil {
@@ -173,12 +170,11 @@ func TestPacketOverride(t *testing.T) {
 	peer := socket(t)
 	pc := socket(t)
 	v := start(t, peer.LocalAddr(), func(context.Context) (net.PacketConn, error) { return pc, nil })
-	d := v.GetFeature(routing.DispatcherType()).(routing.Dispatcher)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	f := make(feedback, 1)
 	dest := xnet.DestinationFromAddr(peer.LocalAddr())
-	link, err := d.Dispatch(session.TrackedConnectionError(ctx, f), dest)
+	link, err := v.Dispatcher.Dispatch(session.TrackedConnectionError(ctx, f), dest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +217,7 @@ func (pc *observedConn) Close() error {
 }
 
 func TestTeardown(t *testing.T) {
-	for _, action := range []string{"cancel", "connection", "manager", "deadline"} {
+	for _, action := range []string{"cancel", "connection", "remove", "manager", "deadline"} {
 		t.Run(action, func(t *testing.T) {
 			peer := socket(t)
 			pc := &observedConn{socket(t), make(chan time.Time, 1), make(chan struct{})}
@@ -246,6 +242,10 @@ func TestTeardown(t *testing.T) {
 				cancel()
 			case "connection":
 				_ = c.Close()
+			case "remove":
+				if err := v.Outbound.RemoveHandler(t.Context(), "paired"); err != nil {
+					t.Fatal(err)
+				}
 			case "manager":
 				if err := v.Close(); err != nil {
 					t.Fatal(err)

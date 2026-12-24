@@ -1,7 +1,7 @@
 # TurnRelay Core for embedded Xray
 
 An experimental Go outbound for an application embedding Xray-core. The adapter
-uses the public outbound manager in Xray v26.11.9 (`676eaf66f8f0`). A host must
+uses the public outbound manager in Xray [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22) (`cb0b20ee851d`). A host must
 register the handler in Go. Stock Xray JSON configuration cannot load it.
 
 Each Xray UDP flow opens its own TurnRelay session. The only destination is the
@@ -12,16 +12,25 @@ encapsulation or general Internet egress.
 
 ## Register a handler
 
-Install the core and the separately tagged experimental adapter
-(`xray/v0.1.2`) in your Go 1.27 host module.
+This checkout targets Xray-core v26.12.22. The published
+[`xray/v0.1.2`](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray)
+uses the older v26.11.9 API. Hosts upgrading to v26.12.22 must register
+through `v.Outbound` and use `*buf.Link` for direct calls to `Dispatch`.
+
+To try the unreleased adapter with Core v1.1.0, set `root` to the absolute
+path of this checkout. From your Go 1.27 host module, run
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.1.0
-go get github.com/romanrublev/turnrelay/xray@v0.1.2
+module=github.com/romanrublev/turnrelay
+go mod edit -replace="$module/xray=$root/xray"
+go get "$module@v1.1.0" "$module/xray@v0.0.0"
 ```
 
-Use the Xray pseudo-version in [go.mod](go.mod). For local development,
-see the [checkout instructions](../docs/migration.md#build-locally).
+The local version is a placeholder. After adding the imports, run
+`go mod tidy` and check `go list -m github.com/xtls/xray-core` against
+[go.mod](go.mod). Go resolves the release by commit because the module
+path has no `/v26` suffix. See the [paired example](../examples/xray-paired/)
+for a complete host.
 
 The following function takes an embedded instance configured with the
 dispatcher and outbound manager. Call it before `v.Start()`. Supply an
@@ -39,7 +48,6 @@ import (
     "github.com/romanrublev/turnrelay"
     trx "github.com/romanrublev/turnrelay/xray"
     "github.com/xtls/xray-core/core"
-    "github.com/xtls/xray-core/features/outbound"
 )
 
 func register(ctx context.Context, v *core.Instance, cfg turnrelay.Config) error {
@@ -51,8 +59,7 @@ func register(ctx context.Context, v *core.Instance, cfg turnrelay.Config) error
     if err != nil {
         return err
     }
-    manager := v.GetFeature(outbound.ManagerType()).(outbound.Manager)
-    return manager.AddHandler(ctx, handler)
+    return v.Outbound.AddHandler(ctx, handler)
 }
 ```
 
@@ -64,8 +71,8 @@ use `core.Dial(flowCtx, v, xnet.DestinationFromAddr(peer))` with
 
 ## Contract and limits
 
-- Pass an unscoped `*net.UDPAddr` with a concrete IP and nonzero port. Both
-  the session destination and any packet override must match it. Replies
+- Pass an unscoped `*net.UDPAddr` with a concrete IP and nonzero port. The
+  destination, original target (if set) and any packet override must match it. Replies
   from other addresses are dropped. Xray dispatch is asynchronous. A rejected
   flow closes the link and reports `ErrTarget` through
   `session.TrackedConnectionError`. A successful dial alone does not establish
@@ -80,8 +87,9 @@ use `core.Dial(flowCtx, v, xnet.DestinationFromAddr(peer))` with
   it alone cannot interrupt a pending factory call. The adapter forwards
   context deadlines to the packet pipe. Handler shutdown cancels outstanding
   opens, closes active pipes and waits for both directions to stop. Use
-  interruptible Xray links. Call `v.Close()` at shutdown, or close the handler
-  explicitly if removing it from the manager.
+  interruptible Xray links. Call `v.Close()` at shutdown. Calling
+  `v.Outbound.RemoveHandler(ctx, "paired")` closes the tagged handler and
+  its active flows.
 - Send one nonempty datagram per Xray buffer. With `core.Dial`, keep each
   write within the core budget of 1400 bytes and the path MTU after overhead.
   Xray also has an 8192-byte buffer. Xray splits larger writes before dispatch. Read with
@@ -105,22 +113,8 @@ two-second allocation idle timeout (the default is 90 seconds). A stale
 allocation can still consume replies during that interval. The test does
 not measure automatic outage detection, recovery time or packet loss.
 
-The Xray main snapshot `900fb489636b` moved the manager and link types.
-[The compatibility patch](compat/900fb489636b.patch) adapts this module
-and its test host for that exact snapshot. It leaves Xray itself untouched.
-The temporary copy pins `go-internal` so `go mod tidy` can resolve `fmtsort`
-for the `yaml.v2` tests without looking up the latest version. Run these
-commands from this directory.
-
-```sh
-root=$(cd .. && pwd)
-tmp=$(mktemp -d)
-cp -R . "$tmp/"
-cd "$tmp"
-git apply compat/900fb489636b.patch
-go mod edit -replace=github.com/romanrublev/turnrelay="$root" \
-    -require=github.com/rogpeppe/go-internal@v1.16.0 \
-    -require=github.com/xtls/xray-core@v1.260327.1-0.20261221023941-900fb489636b
-go mod tidy
-go test -race ./...
-```
+`make xray-main` repeats the adapter tests on the earlier snapshot
+`900fb489636b` with the local core. Both versions use the same source.
+For a moving target, `make xray-tip` resolves upstream `main` once and
+checks the adapter and the separate FinalMask experiment in temporary
+copies. It needs network access and prints the tested commit.

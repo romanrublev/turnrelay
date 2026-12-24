@@ -18,7 +18,7 @@ The references distinguish an identified port from compatibility targets.
 | [Group and probe control](../mux/control.go) | The matching server is [anton48/vk-turn-proxy](https://github.com/anton48/vk-turn-proxy/blob/37d6607f5c8f3bc4c84595874c6dafa0f5b1d847/server/group.go#L44-L82). The [probe handler](https://github.com/anton48/vk-turn-proxy/blob/37d6607f5c8f3bc4c84595874c6dafa0f5b1d847/server/main.go#L600-L620) is in the same GPL v3 tree. The integration lab pins this revision as a separate process. |
 | [WRAP v1](../obfs/wrapv1.go) | Port from the [Android sources](https://github.com/amurcanov/proxy-turn-vk-android/tree/f4f83bd5d22162ba25dd91ff1d1dc97ca9dd8fda/app/src/main/assets/android-client), including obfs.go and wrap.go. Retain the origin, [GPL v3](https://github.com/amurcanov/proxy-turn-vk-android/blob/f4f83bd5d22162ba25dd91ff1d1dc97ca9dd8fda/LICENSE) and modification date. |
 | sing-box, exit, mux, obfs listener | [VPNRouter comparison](vpnrouter-review.md) records the design changes. The [fork license](https://github.com/PavelLizunov/sing-box-vpnctl/blob/bf70c45e8759e328e250ba7eab6d61e4202005d0/LICENSE) includes the sing-box copyright and version 3 or later grant. |
-| [Xray adapter](../xray/handler.go) | Go integration with [Xray-core v26.11.9](https://github.com/XTLS/Xray-core/blob/v26.11.9/LICENSE). The compatibility patch applies to this adapter. No Xray code is proposed for inclusion in the core. |
+| [Xray adapter](../xray/handler.go) | Go integration with [Xray-core v26.12.22](https://github.com/XTLS/Xray-core/blob/v26.12.22/LICENSE). No Xray code is proposed for inclusion in the core. |
 
 ## Build-specific handoff
 
