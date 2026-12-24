@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,9 +90,12 @@ func (wanAllocator) AllocateConn(turn.AllocateConnConfig) (net.Conn, error) {
 }
 
 type wanStart struct {
-	Port          uint16
-	Password, Mux string
+	Target                netip.AddrPort
+	Password, Mux, Backup string
 }
+
+// Set only in builds staged with this checkout's dynamic provider API.
+var wanDynamicExit func(*nodeLab, *testing.T, string)
 
 type wanReady struct {
 	Bound netip.AddrPort
@@ -106,7 +110,7 @@ func (r wanReady) matches(target netip.AddrPort) bool {
 		(r.Bound == target || target.Port() == 0 && target.Addr().IsLoopback())
 }
 
-func (r *relayNode) startWAN(t *testing.T, client netip.Addr, exit netip.AddrPort, password string) {
+func (r *relayNode) startWAN(t *testing.T, client netip.Addr, exit netip.AddrPort, cfg wanStart, backupCreated *atomic.Int64) {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", r.addr)
 	if err != nil {
@@ -114,11 +118,15 @@ func (r *relayNode) startWAN(t *testing.T, client netip.Addr, exit netip.AddrPor
 	}
 	r.addr = pc.LocalAddr().String()
 	const realm = "turnrelay.test"
-	key := turn.GenerateAuthKey("trial", realm, password)
+	keys := map[string][]byte{"trial": turn.GenerateAuthKey("trial", realm, cfg.Password)}
+	if cfg.Backup != "" {
+		keys["backup"] = turn.GenerateAuthKey("backup", realm, cfg.Backup)
+	}
 	r.server, err = turn.NewServer(turn.ServerConfig{
 		Realm: realm,
 		AuthHandler: func(a *turn.RequestAttributes) (string, []byte, bool) {
-			return a.Username, key, a.Username == "trial" && a.Realm == realm
+			key, ok := keys[a.Username]
+			return a.Username, key, ok && a.Realm == realm
 		},
 		PacketConnConfigs: []turn.PacketConnConfig{{
 			PacketConn:            wanSocket{pc, client, 0},
@@ -126,7 +134,12 @@ func (r *relayNode) startWAN(t *testing.T, client netip.Addr, exit netip.AddrPor
 			PermissionHandler:     func(_ net.Addr, ip net.IP) bool { return ip.Equal(exit.Addr().AsSlice()) },
 		}},
 		EventHandler: turn.EventHandler{
-			OnAllocationCreated: func(_, _ net.Addr, _, _, _ string, _ net.Addr, _ int) { r.created.Add(1) },
+			OnAllocationCreated: func(_, _ net.Addr, _, user, _ string, _ net.Addr, _ int) {
+				if user == "backup" {
+					backupCreated.Add(1)
+				}
+				r.created.Add(1)
+			},
 			OnAllocationDeleted: func(_, _ net.Addr, _, _, _ string) { r.deleted.Add(1) },
 		},
 	})
@@ -177,9 +190,9 @@ func TestWANServer(t *testing.T) {
 	}
 	local := netip.MustParseAddr("127.0.0.1")
 	client, bind := local, local
-	if cfg.Port != 0 {
+	if cfg.Target.Port() != 0 {
 		fields := strings.Fields(os.Getenv("SSH_CONNECTION"))
-		if len(fields) != 4 || cfg.Port < 1024 {
+		if len(fields) != 4 || cfg.Target.Port() < 1024 {
 			t.Fatal("requires direct SSH and an unprivileged UDP port")
 		}
 		client, _ = netip.ParseAddr(fields[0])
@@ -188,19 +201,33 @@ func TestWANServer(t *testing.T) {
 			t.Fatal("expected IPv4 SSH endpoints")
 		}
 	}
+	// Reject a mismatched SSH route before opening even the loopback exit.
+	if bind != cfg.Target.Addr() {
+		t.Fatal("requested TURN address is not the SSH server address")
+	}
 	l := nodeLab{nodeRoot(t, t.TempDir()), netip.AddrPortFrom(local, 0), netip.AddrPortFrom(local, 0)}
-	l.startExitWithPassword(t, 1, cfg.Mux)
+	steps := []string{"start", "fault", "preclose", "done"}
+	if cfg.Backup != "" {
+		if wanDynamicExit == nil || len(cfg.Backup) < 32 || cfg.Backup == cfg.Password || cfg.Backup == cfg.Mux {
+			t.Fatal("invalid dynamic trial configuration")
+		}
+		wanDynamicExit(&l, t, cfg.Mux)
+		steps = []string{"start", "preclose", "done"}
+	} else {
+		l.startExitWithPassword(t, 1, cfg.Mux)
+	}
 	pin, err := l.ReadFile("pin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &relayNode{addr: netip.AddrPortFrom(bind, cfg.Port).String()}
-	r.startWAN(t, client, l.exit, cfg.Password)
+	var backupCreated atomic.Int64
+	r := &relayNode{addr: cfg.Target.String()}
+	r.startWAN(t, client, l.exit, cfg, &backupCreated)
 	defer r.close(t)
 	if err := wanSend(wanReady{netip.MustParseAddrPort(r.addr), l.exit, pin}); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []string{"start", "fault", "preclose", "done"} {
+	for _, step := range steps {
 		var got string
 		if in.Decode(&got) != nil || got != step {
 			t.Fatal("lost controller at", step)
@@ -219,9 +246,18 @@ func TestWANServer(t *testing.T) {
 		} else if r.live() != 1 {
 			t.Fatalf("%s: expected one live allocation, got %d", step, r.live())
 		}
+		if cfg.Backup != "" {
+			wantBackup := int64(1)
+			if step == "start" {
+				wantBackup = 0
+			}
+			if r.created.Load() != 1+wantBackup || backupCreated.Load() != wantBackup {
+				t.Fatal("unexpected TURN account at", step)
+			}
+		}
 		if step == "fault" {
 			r.close(t)
-			r.startWAN(t, client, l.exit, cfg.Password)
+			r.startWAN(t, client, l.exit, cfg, &backupCreated)
 		}
 		if err := wanSend(wanSample{step, obs.Accepts, r.created.Load(), r.deleted.Load()}); err != nil {
 			t.Fatal(err)
@@ -230,10 +266,14 @@ func TestWANServer(t *testing.T) {
 }
 
 func TestWANLoopback(t *testing.T) {
-	runWAN(t, netip.MustParseAddrPort("127.0.0.1:0"))
+	runWAN(t, netip.MustParseAddrPort("127.0.0.1:0"), nil)
 }
 
 func TestWAN(t *testing.T) {
+	runWAN(t, wanTarget(t), nil)
+}
+
+func wanTarget(t *testing.T) netip.AddrPort {
 	if *wanHost == "" && *wanBinary == "" && *wanEndpoint == "" {
 		t.Skip("requires explicit WAN test flags")
 	}
@@ -243,10 +283,12 @@ func TestWAN(t *testing.T) {
 		!regexp.MustCompile("^/[A-Za-z0-9_./-]+/wan[.]test$").MatchString(*wanBinary) {
 		t.Fatal("require a public IPv4:port, SSH host and absolute .../wan.test path")
 	}
-	runWAN(t, target)
+	return target
 }
 
-func runWAN(t *testing.T, target netip.AddrPort) {
+type wanExchange func(*testing.T, turnrelay.Config, string, func(string, string) error) (nodeResult, error)
+
+func runWAN(t *testing.T, target netip.AddrPort, dynamic wanExchange) {
 	ctx, cancel := context.WithTimeout(t.Context(), 95*time.Second)
 	defer cancel()
 	args := []string{"-test.run=^TestWANServer$", "-test.timeout=90s", "-wan-serve"}
@@ -291,7 +333,10 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 			t.Error("trial server:", err)
 		}
 	}()
-	cfg := wanStart{target.Port(), rand.Text() + rand.Text(), rand.Text() + rand.Text()}
+	cfg := wanStart{Target: target, Password: rand.Text() + rand.Text(), Mux: rand.Text() + rand.Text()}
+	if dynamic != nil {
+		cfg.Backup = rand.Text() + rand.Text()
+	}
 	if err := out.Encode(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -321,12 +366,19 @@ func runWAN(t *testing.T, target netip.AddrPort) {
 	}
 	result := nodeResult{Trial: 1, Mode: "path", Fault: "restart"}
 	// The remote endpoint checks the live accept count at every barrier.
-	err = result.exchange(t, client, barrier)
+	if dynamic == nil {
+		err = result.exchange(t, client, barrier)
+	} else {
+		result, err = dynamic(t, client, cfg.Backup, barrier)
+	}
 	if err == nil {
 		err = barrier("done", "")
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	if dynamic != nil && (sample.Created != 2 || sample.Deleted != 2) {
+		t.Fatal("dynamic trial requires two released allocations")
 	}
 	if result.After <= result.Before {
 		t.Fatal("no worker restart")
