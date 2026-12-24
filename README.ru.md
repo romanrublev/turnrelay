@@ -16,7 +16,7 @@ TurnRelay — **встраиваемая библиотека на Go для о�
 
 **Ядро v1.1.0** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
 
-Опубликованные адаптеры [`xray/v0.1.2`](xray/README.md) (экспериментальный)
+Опубликованные адаптеры [`xray/v0.2.0`](xray/README.md) (экспериментальный)
 и [`singbox/v1.0.2`](singbox/README.md) регистрируются в коде приложения
 на Go. В стандартных сборках Xray-core и sing-box подключить их через
 JSON нельзя.
@@ -67,15 +67,16 @@ FinalMask и автоматическое восстановление пока 
 ```sh
 go get github.com/romanrublev/turnrelay@v1.1.0
 
-# Встроенный Xray-core v26.11.9
-go get github.com/romanrublev/turnrelay/xray@v0.1.2
+# Встроенный Xray-core v26.12.22
+go get github.com/romanrublev/turnrelay/xray@v0.2.0
 
 # Встроенный sing-box
 go get github.com/romanrublev/turnrelay/singbox@v1.0.2
 ```
 
-Для Xray-core **v26.12.22** подключите [локальный адаптер](xray/README.md#register-a-handler)
-из этой копии репозитория. Версия с новым API регистрации ещё не выпущена.
+Зарегистрируйте [обработчик Xray](xray/README.md#register-a-handler)
+через `v.Outbound.AddHandler`. Если приложение всё ещё использует Xray-core
+v26.11.9, оставьте [`xray/v0.1.2`](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray).
 
 ## Как это устроено
 

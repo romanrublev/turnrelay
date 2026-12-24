@@ -16,7 +16,7 @@ returns without waiting for reconnection. Verify a fresh application reply.
 
 | Host and revision | What the check exercises | Boundary |
 | --- | --- | --- |
-| [Xray-core v26.12.22](../xray/go.mod) · `cb0b20ee851d` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Unreleased adapter in this checkout. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
+| [Xray-core v26.12.22](../xray/go.mod) · `cb0b20ee851d` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Experimental `xray/v0.2.0`. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
 | [Xray-core snapshot](../test/compat/check.sh) · `900fb489636b` | `make xray-main` repeats vet and race tests on the same adapter source with the local core. | Fixed regression test on an earlier commit. |
 | [Xray-core v26.11.9](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray) · `676eaf66f8f0` | Published `xray/v0.1.2` uses the older outbound manager and `transport.Link`. | Historical release. See [migration](migration.md) before updating the embedded host. |
 | [sing-box v1.14.10](../singbox/go.mod) | `make singbox` tests registration, lifecycle, fixed-peer UDP and optional exit TCP/UDP. `make check-latest` resolves and prints the current stable dependency in a separate host. | `singbox/v1.0.2`. Fixed-peer mode allows one active view per outbound. Exit mode requires the matching peer, session password and certificate pin. |
@@ -43,7 +43,7 @@ Xray-core v26.12.22.
 
 | Command | Scope | Limit |
 | --- | --- | --- |
-| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | Published Core v1.1.0 and local adapter. Requires the complete checkout. |
+| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | Core v1.1.0 and the experimental fixed-peer adapter. The host signals the restart. |
 | [`make xray-finalmask`](../experiments/xray-finalmask/README.md) | Multiple mKCP clients on one UDP FinalMask listener, explicit and automatic recovery. | The paired mask is independent of Xray's built-in TURN client and the released adapter. |
 | [`make xray-transports`](../experiments/xray-finalmask/TRANSPORTS.md) | Local core with mKCP. Exercises UDP, TCP and verified TLS to TURN. | Temporary local replacement, IPv4 loopback only. |
 | [`make xray-compare`](../experiments/xray-finalmask/RESULTS.md) | Five loopback scenarios on the same [PR #7532 revision](https://github.com/XTLS/Xray-core/pull/7532) `08c59e75ed22`. | Opt-in only. Compiles third-party PR code in a temporary module. |

@@ -1,17 +1,17 @@
 # Xray-core integration decision
 
-The [external outbound](../xray/README.md) in this checkout pairs
+The [external outbound](../xray/README.md) `xray/v0.2.0` pairs
 Core v1.1.0 with embedded Xray-core [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)
 (`cb0b20ee851d`). Register it in Go. Stock JSON alone cannot load it.
-The published `xray/v0.1.2` targets v26.11.9.
+For v26.11.9, keep `xray/v0.1.2`.
 
 ## Try the paired outbound
 
 From the repository root with Go 1.27, run `make xray-paired` or
 `(cd examples/xray-paired && go run .)`. The [paired example](../examples/xray-paired/README.md)
-uses the local adapter and published Core v1.1.0. It checks replies on
-two independent Xray UDP flows before and after restarting a local Pion TURN server. The host retains
-a dialer per flow and signals `Handover` explicitly. A successful TurnRelay
+uses Core v1.1.0 and the fixed-peer adapter. It checks replies on two
+independent Xray UDP flows before and after restarting a local Pion TURN
+server. The host retains a dialer per flow and signals `Handover` explicitly. A successful TurnRelay
 write only confirms queueing. Check an application reply after switching paths.
 
 ## Try UDP FinalMask separately

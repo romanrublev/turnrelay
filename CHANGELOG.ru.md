@@ -2,10 +2,10 @@
 
 [English](CHANGELOG.md) · [Описание релиза](docs/release-notes-v1.1.ru.md) · [Переход и откат](docs/migration.md)
 
-## Ещё не выпущено · адаптер Xray
+## xray/v0.2.0 · 24 декабря 2026 года
 
 - Обновили адаптер, парный пример и стенд FinalMask до Xray-core v26.12.22.
-  Приложение регистрирует обработчик через `v.Outbound.AddHandler`.
+  **Изменился API.** Регистрируйте обработчик через `v.Outbound.AddHandler`.
   При прямом вызове `Handler.Dispatch` нужно передавать `*buf.Link`.
   Для Xray-core v26.11.9 оставьте `xray/v0.1.2`.
 

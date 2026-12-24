@@ -12,25 +12,23 @@ encapsulation or general Internet egress.
 
 ## Register a handler
 
-This checkout targets Xray-core v26.12.22. The published
-[`xray/v0.1.2`](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray)
-uses the older v26.11.9 API. Hosts upgrading to v26.12.22 must register
-through `v.Outbound` and use `*buf.Link` for direct calls to `Dispatch`.
-
-To try the unreleased adapter with Core v1.1.0, set `root` to the absolute
-path of this checkout. From your Go 1.27 host module, run
+Install the adapter and Core in your Go 1.27 host module. Remove any
+local TurnRelay replacements first.
 
 ```sh
-module=github.com/romanrublev/turnrelay
-go mod edit -replace="$module/xray=$root/xray"
-go get "$module@v1.1.0" "$module/xray@v0.0.0"
+go get github.com/romanrublev/turnrelay@v1.1.0 github.com/romanrublev/turnrelay/xray@v0.2.0
 ```
 
-The local version is a placeholder. After adding the imports, run
-`go mod tidy` and check `go list -m github.com/xtls/xray-core` against
-[go.mod](go.mod). Go resolves the release by commit because the module
-path has no `/v26` suffix. See the [paired example](../examples/xray-paired/)
-for a complete host.
+**Upgrading from v0.1.x**. Register via `v.Outbound.AddHandler` in
+Xray-core v26.12.22. Direct callers of `Handler.Dispatch` must pass
+`*buf.Link` from `github.com/xtls/xray-core/common/buf`.
+For Xray-core v26.11.9, keep
+[`xray/v0.1.2`](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray).
+
+After adding the imports, run `go mod tidy` and compare
+`go list -m github.com/xtls/xray-core` with [go.mod](go.mod). Go resolves
+the release by commit because the module path has no `/v26` suffix.
+See the [paired example](../examples/xray-paired/) for a complete host.
 
 The following function takes an embedded instance configured with the
 dispatcher and outbound manager. Call it before `v.Start()`. Supply an

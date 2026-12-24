@@ -15,7 +15,7 @@ reordered during the switch.
 
 **Core v1.1.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
-The published Go adapters are [`xray/v0.1.2`](xray/README.md) (experimental)
+The published Go adapters are [`xray/v0.2.0`](xray/README.md) (experimental)
 and [`singbox/v1.0.2`](singbox/README.md). Register one in your Go host.
 Stock Xray-core and sing-box binaries cannot load these adapters from JSON.
 
@@ -63,15 +63,16 @@ Add the core to your module. Pick an optional adapter if you embed an engine.
 ```sh
 go get github.com/romanrublev/turnrelay@v1.1.0
 
-# Embedded Xray-core v26.11.9
-go get github.com/romanrublev/turnrelay/xray@v0.1.2
+# Embedded Xray-core v26.12.22
+go get github.com/romanrublev/turnrelay/xray@v0.2.0
 
 # Embedded sing-box
 go get github.com/romanrublev/turnrelay/singbox@v1.0.2
 ```
 
-For Xray-core **v26.12.22**, use the [local adapter](xray/README.md#register-a-handler)
-from this checkout. Its new registration API is unreleased.
+Register the [Xray handler](xray/README.md#register-a-handler) through
+`v.Outbound.AddHandler`. If your host still embeds Xray-core v26.11.9,
+keep [`xray/v0.1.2`](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray).
 
 ## How it works
 
