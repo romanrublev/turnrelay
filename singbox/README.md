@@ -1,10 +1,10 @@
 # TurnRelay outbound for sing-box
 
 This external Go module targets sing-box 1.14.10. Install the separately
-tagged adapter (`singbox/v1.0.2`) in your Go 1.27 host module.
+tagged adapter (`singbox/v1.1.0`) in your Go 1.27 host module.
 
 ```sh
-go get github.com/romanrublev/turnrelay/singbox@v1.0.2
+go get github.com/romanrublev/turnrelay/singbox@v1.1.0
 ```
 
 Register it in Go before parsing profiles. A stock binary cannot load the
@@ -19,7 +19,7 @@ Here `outbound` is `github.com/sagernet/sing-box/adapter/outbound` and
 `singbox` is `github.com/romanrublev/turnrelay/singbox`. See the
 [registry tests](outbound_test.go) for startup, shutdown and actual traffic.
 
-**Unreleased.** Use [host-supplied credentials](../docs/providers.md#embedded-adapters)
+**Since singbox/v1.1.0.** Use [host-supplied credentials](../docs/providers.md#embedded-adapters)
 with `RegisterOutboundWithFetcher` and a matching outbound tag. The default
 registration continues to require static credentials.
 

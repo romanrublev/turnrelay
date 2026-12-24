@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · [Описание релиза](docs/release-notes-v1.2.ru.md) · [Переход и откат](docs/migration.md)
 
+## xray/v0.2.1 и singbox/v1.1.0 · 24 декабря 2026 года
+
+- Оба адаптера используют ядро v1.2.0. Регистрация обработчика Xray-core
+  v26.12.22 осталась такой же, как в `xray/v0.2.0`.
+- Приложения со встроенным sing-box могут зарегистрировать функцию получения
+  реквизитов через [`RegisterOutboundWithFetcher`](docs/providers.md#embedded-adapters).
+  Статические реквизиты по-прежнему поддерживаются.
+
 ## Core v1.2.0 · 24 декабря 2026 года
 
 - Добавили `mux.ServerOptions.SinglePath` для серверов, где у каждого

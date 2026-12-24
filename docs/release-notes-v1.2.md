@@ -43,9 +43,9 @@ to select TURN URLs from a WebRTC ICE server supplied by your application.
 
 ## Embedded engines
 
-The adapters have separate release schedules. The planned `xray/v0.2.1`
+The adapters have separate release schedules. `xray/v0.2.1`
 updates the Core dependency. The existing Go handler already accepts host
-configuration. The planned `singbox/v1.1.0` adds `RegisterOutboundWithFetcher`
+configuration. `singbox/v1.1.0` adds `RegisterOutboundWithFetcher`
 alongside static registration. We tested the integrations with Xray-core
 v26.12.22 and sing-box v1.14.10.
 

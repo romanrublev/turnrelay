@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.2.md) · [Migration and rollback](docs/migration.md)
 
+## xray/v0.2.1 and singbox/v1.1.0 · 24 December 2026
+
+- Both Go adapters now select Core v1.2.0. Xray-core v26.12.22 uses the
+  same handler registration as `xray/v0.2.0`.
+- Embedded sing-box hosts can register a credential callback with
+  [`RegisterOutboundWithFetcher`](docs/providers.md#embedded-adapters).
+  Existing static registration remains available.
+
 ## Core v1.2.0 · 24 December 2026
 
 - Added optional `mux.ServerOptions.SinglePath` for listeners dedicated

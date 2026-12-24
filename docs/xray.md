@@ -1,7 +1,7 @@
 # Xray-core integration decision
 
-The [external outbound](../xray/README.md) `xray/v0.2.0` pairs
-Core v1.1.0 with embedded Xray-core [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)
+The [external outbound](../xray/README.md) `xray/v0.2.1` pairs
+Core v1.2.0 with embedded Xray-core [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)
 (`cb0b20ee851d`). Register it in Go. Stock JSON alone cannot load it.
 For v26.11.9, keep `xray/v0.1.2`.
 

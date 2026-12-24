@@ -22,18 +22,18 @@ Remove any local TurnRelay replacements first, including workspace overrides.
 ```sh
 go get github.com/romanrublev/turnrelay@v1.2.0
 # Optional sing-box adapter
-go get github.com/romanrublev/turnrelay/singbox@v1.0.2
+go get github.com/romanrublev/turnrelay/singbox@v1.1.0
 # Optional experimental adapter for Xray-core v26.12.22
-go get github.com/romanrublev/turnrelay/xray@v0.2.0
+go get github.com/romanrublev/turnrelay/xray@v0.2.1
 ```
 
 ## Upgrade the Xray adapter
 
-`xray/v0.2.0` targets Xray-core v26.12.22. Replace the old
+`xray/v0.2.1` targets Xray-core v26.12.22. Replace the old
 `GetFeature` lookup with [`v.Outbound.AddHandler(ctx, handler)`](../xray/README.md#register-a-handler).
 If you call `Handler.Dispatch` directly, pass `*buf.Link` from
 `github.com/xtls/xray-core/common/buf` in place of `*transport.Link`.
-The adapter still uses TurnRelay Core v1.1.0.
+The adapter selects TurnRelay Core v1.2.0.
 
 For hosts staying on Xray-core v26.11.9, keep
 [`xray/v0.1.2` and its registration code](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray).
@@ -53,7 +53,7 @@ go get "$module/$adapter@v0.0.0"
 ```
 
 The adapter version above is a local placeholder. Both adapters require
-the core at `v1.1.0`. Set both replacements in the host so the adapter
+the core at `v1.2.0`. Set both replacements in the host so the adapter
 and core come from the same checkout. Use `adapter=singbox`
 for sing-box. For the core alone, set only the root replacement and run
 `go get "$module@v1.2.0"` in the host.
