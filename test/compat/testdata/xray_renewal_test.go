@@ -1,5 +1,5 @@
 // Copied into the Xray adapter tests when using the local core.
-// The released core does not yet expose the provider manager.
+// Exercise the checkout even when the adapter pins a previous release.
 package xray_test
 
 import (

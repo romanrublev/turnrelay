@@ -27,6 +27,7 @@ jobs:
             examples/xray-dynamic/go.sum
             experiments/xray-finalmask/go.sum
       - run: make check
+      - run: make xray-providers
       - run: make check-xray-examples
       - name: Exercise local TURN transports with Xray mKCP
         run: |
