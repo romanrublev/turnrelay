@@ -81,10 +81,27 @@ func TestMKCPStopReadingKeepsWrites(t *testing.T) {
 	checkBytes(t, client, want)
 }
 
+type idleListener struct {
+	*mkcpListener
+	wait    func()
+	drained bool
+}
+
+func (l *idleListener) stop(ctx context.Context) (int, error) {
+	l.drained = true
+	return l.drain(ctx, l.wait)
+}
+
 // A ping opens a real Xray stream without leaving unacknowledged payloads.
-func idleMKCPStream(t *testing.T, f *fixture) (*mkcpListener, *kcp.Connection) {
+func idleMKCPStream(t *testing.T, f *fixture) (*idleListener, *kcp.Connection) {
 	t.Helper()
 	listener, accepted := f.listenMKCP(t, 1)
+	idle := &idleListener{mkcpListener: listener}
+	t.Cleanup(func() {
+		if !idle.drained {
+			listener.shutdown(t, idle.wait)
+		}
+	})
 	client, err := f.clientMask.DialUDP(f.ctx, f.dest)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +115,7 @@ func idleMKCPStream(t *testing.T, f *fixture) (*mkcpListener, *kcp.Connection) {
 	}
 	select {
 	case c := <-accepted:
-		return listener, c.(*kcp.Connection)
+		return idle, c.(*kcp.Connection)
 	case <-f.ctx.Done():
 		t.Fatal(f.ctx.Err())
 		return nil, nil
@@ -109,7 +126,7 @@ func TestMKCPListenerReadFailure(t *testing.T) {
 	f := loopback(t)
 	listener, stream := idleMKCPStream(t, f)
 	closeFixture(t, listener.mask.pc)
-	n, err := listener.drain(f.ctx, nil)
+	n, err := listener.stop(f.ctx)
 	if !errors.Is(err, net.ErrClosed) || n != 1 || stream.State() != kcp.StateTerminated || listener.ActiveConnections() != 0 {
 		t.Fatalf("stopped %d streams, state=%d active=%d error=%v", n, stream.State(), listener.ActiveConnections(), err)
 	}
@@ -135,6 +152,12 @@ func TestMKCPCancelEcho(t *testing.T) {
 	defer cancel()
 	r := echoReader{stream, make(chan struct{}, 1)}
 	done := make(chan struct{})
+	listener.wait = func() {
+		<-done
+		if state := stream.State(); state != kcp.StateActive {
+			t.Errorf("connection released before echo returned: state=%d", state)
+		}
+	}
 	go func() {
 		defer close(done)
 		echoMKCP(t, ctx, r)
@@ -145,12 +168,7 @@ func TestMKCPCancelEcho(t *testing.T) {
 		t.Fatal(f.ctx.Err())
 	}
 	cancel()
-	n, err := listener.drain(f.ctx, func() {
-		<-done
-		if state := stream.State(); state != kcp.StateActive {
-			t.Errorf("connection released before echo returned: state=%d", state)
-		}
-	})
+	n, err := listener.stop(f.ctx)
 	if err != nil || n != 1 || stream.State() != kcp.StateTerminated || listener.ActiveConnections() != 0 {
 		t.Fatalf("stopped %d streams, state=%d active=%d error=%v", n, stream.State(), listener.ActiveConnections(), err)
 	}

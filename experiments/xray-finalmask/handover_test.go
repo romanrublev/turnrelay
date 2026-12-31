@@ -301,7 +301,12 @@ func withMKCP(t *testing.T, f *fixture, run func(mkcpPair)) {
 		t.Fatalf("mKCP MTU %d exceeds %d", config.Mtu, MaxPacket)
 	}
 	listener, accepted := f.listenMKCP(t, 1)
-	defer listener.shutdown(t, nil)
+	defer func() {
+		listener.shutdown(t, nil)
+		if n := len(accepted); n != 0 {
+			t.Errorf("%d unexpected mKCP connections left in accept queue", n)
+		}
+	}()
 	dial := &internet.MemoryStreamConfig{ProtocolSettings: config, FinalMask: f.clientMask}
 	client, err := kcp.DialKCP(f.ctx, f.dest, dial)
 	if err != nil {
