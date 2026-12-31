@@ -6,8 +6,8 @@ require (
 	github.com/pion/logging v0.2.4
 	github.com/pion/turn/v5 v5.1.4
 	github.com/romanrublev/turnrelay v1.2.0
-	github.com/romanrublev/turnrelay/xray v0.2.1
-	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
+	github.com/romanrublev/turnrelay/xray v0.3.0
+	github.com/xtls/xray-core v1.260327.1-0.20261231044821-b1ed35bdafa1
 )
 
 require (
@@ -15,7 +15,6 @@ require (
 	github.com/ghodss/yaml v1.0.1-0.20220118164431-d8423dcdf344 // indirect
 	github.com/google/gopacket v1.1.19 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/huin/goupnp v1.2.0 // indirect
 	github.com/jackpal/go-nat-pmp v1.0.2 // indirect
 	github.com/juju/ratelimit v1.0.2 // indirect
@@ -63,3 +62,6 @@ require (
 	layeh.com/gopher-luar v1.0.11 // indirect
 	lukechampine.com/blake3 v1.5.3 // indirect
 )
+
+// Use the local adapter until xray/v0.3.0 is published.
+replace github.com/romanrublev/turnrelay/xray => ../../xray

@@ -1,7 +1,7 @@
 # Changing the TURN transport under one Xray mKCP stream
 
 The [runner](transports.sh) builds a temporary module with Xray-core
-v26.12.22 (`cb0b20ee851d`) and the local TurnRelay checkout. It leaves
+v26.12.31 (`b1ed35bdafa1`) and the local TurnRelay checkout. It leaves
 the lab's `go.mod` and `go.sum` intact. Core v1.1.0 introduced the
 [transport options](../../docs/api-v1.md#turn-transport-and-failover).
 Stock Xray has no JSON registration for this experiment.

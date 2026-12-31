@@ -1,6 +1,6 @@
 # One Xray mKCP stream across three TURN accounts
 
-This Go example starts both ends of an Xray-core v26.12.22 mKCP stream
+This Go example starts both ends of an Xray-core v26.12.31 mKCP stream
 and keeps sending data while TurnRelay changes its TURN account twice.
 Run it from the repository root with Go 1.27.
 

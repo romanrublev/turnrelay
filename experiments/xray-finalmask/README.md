@@ -6,7 +6,7 @@ TURN allocation can keep the same mKCP stream when the authenticated mux
 session survives. The [loopback results](RESULTS.md) compare that behavior
 with direct mKCP and a standard TURN client.
 
-The lab pins Xray-core v26.12.22 (`cb0b20ee851d`) and uses its Go APIs.
+The lab pins Xray-core v26.12.31 (`b1ed35bdafa1`) and uses its Go APIs.
 Xray's built-in `turn` mask is a separate TURN client. The paired mask
 in this lab has no stock JSON registration. The [TurnRelay outbound](../../xray/README.md)
 in this checkout targets the same Xray release and has its own lifecycle.

@@ -7,7 +7,7 @@ require (
 	github.com/pion/turn/v5 v5.1.4
 	github.com/romanrublev/turnrelay v1.2.0
 	github.com/romanrublev/turnrelay/experiments/xray-finalmask v0.0.0
-	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d
+	github.com/xtls/xray-core v1.260327.1-0.20261231044821-b1ed35bdafa1
 )
 
 require (
@@ -35,7 +35,6 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	layeh.com/gopher-luar v1.0.11 // indirect
 )

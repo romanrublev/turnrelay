@@ -11,7 +11,7 @@ TRIALS=3 make xray-mkcp-providers
 The [test runner](providers.sh) copies the lab to a temporary directory
 and selects Core from the checkout. The default lab keeps its released
 Core dependency. The tests use Go 1.27, a C compiler and Xray-core
-v26.12.22 (`cb0b20ee851d`). All sockets are local. When the module cache
+v26.12.31 (`b1ed35bdafa1`). All sockets are local. When the module cache
 is populated, use `GOPROXY=off` to disable downloads.
 
 The suite also rehearses [account rotation](ROTATION.md) with a loopback
