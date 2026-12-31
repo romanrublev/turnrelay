@@ -1,12 +1,17 @@
-# TurnRelay Core v1.2.1 · Local candidate
+# TurnRelay Core v1.2.1
 
 [Русский](release-notes-v1.2.1.ru.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-This patch is unpublished. The [install commands](migration.md#install-the-release)
-use Core v1.2.0. Both `xray/v0.3.0` and `singbox/v1.1.0` keep that dependency.
-Run [`make release-check`](release-v1.md#prepare-local-manifests) to test
-the local Core alone and with each published adapter. The public Go API,
-configuration and wire format are unchanged.
+Upgrade the Go module that builds your macOS exit server, then rebuild it.
+
+```sh
+go get github.com/romanrublev/turnrelay@v1.2.1
+```
+
+The [adapters](migration.md#install-the-release) `xray/v0.3.0` and
+`singbox/v1.1.0` still require Core v1.2.0. Both were tested with v1.2.1
+selected directly by the host. The public Go API, configuration and wire
+format are unchanged.
 
 ## UDP replies on macOS
 
@@ -34,4 +39,5 @@ for echo handlers to finish. Only the test harness changed for mKCP.
 Xray-core, the transport and the 90-second timeout for the FinalMask test package are unchanged.
 
 These local checks do not establish the cause of the earlier CI timeout.
-There are no WAN, CI or 24-hour soak results for this candidate.
+Local validation included a two-minute soak with 10,082 verified datagrams.
+It did not cover a WAN deployment or 24 hours of continuous traffic.

@@ -14,11 +14,11 @@ TurnRelay — **встраиваемая библиотека на Go для о�
 переподключается. При переключении пакеты могут потеряться или прийти
 в другом порядке.
 
-**Выпущенная версия ядра v1.2.0** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
+**[TurnRelay Core v1.2.1](https://github.com/romanrublev/turnrelay/releases/tag/v1.2.1)** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
 
-В [локальном кандидате v1.2.1](docs/release-notes-v1.2.1.ru.md) исправили
-конфликт портов UDP на серверах exit под macOS. В обоих актуальных
-адаптерах по-прежнему указано ядро v1.2.0.
+В [Core v1.2.1](docs/release-notes-v1.2.1.ru.md) исправили конфликт портов
+UDP на серверах exit под macOS. Обновите ядро в Go-модуле сервера exit.
+Оба адаптера по-прежнему указывают v1.2.0 как минимальную версию ядра.
 
 Для Xray-core v26.12.31 доступен [xray/v0.3.0](xray/README.md).
 Опубликованный [xray/v0.2.1](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray)
@@ -81,7 +81,7 @@ FinalMask и автоматическое восстановление пока 
 Подключите выпущенную версию ядра. Если встраиваете движок, добавьте его адаптер.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.2.0
+go get github.com/romanrublev/turnrelay@v1.2.1
 
 # Встроенный Xray-core v26.12.31
 go get github.com/romanrublev/turnrelay/xray@v0.3.0
@@ -122,7 +122,7 @@ flowchart LR
 | [sing-box 1.14.10](singbox/README.md) | Регистрация и остановка, UDP до заданного узла, TCP и UDP через отдельный exit | Внешний Go-модуль |
 | Mihomo 1.19.35 | Совместная сборка с `adapter/outbound` | Адаптера для передачи данных пока нет |
 
-Для ядра v1.2.0 пока нет результатов суточного теста и сравнения
+Для ядра v1.2.1 пока нет результатов суточного теста и сравнения
 трёх транспортов TURN в WAN.
 
 В отдельном [эксперименте FinalMask + mKCP](experiments/xray-finalmask/README.md)

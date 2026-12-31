@@ -20,16 +20,16 @@ From your host module, install the published Core and only the adapter you use.
 Remove any local TurnRelay replacements first, including workspace overrides.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.2.0
+go get github.com/romanrublev/turnrelay@v1.2.1
 # Optional sing-box adapter
 go get github.com/romanrublev/turnrelay/singbox@v1.1.0
 # Optional experimental adapter for Xray-core v26.12.31
 go get github.com/romanrublev/turnrelay/xray@v0.3.0
 ```
 
-Both adapters require Core v1.2.0. [Core v1.2.1](release-notes-v1.2.1.md)
-is a local candidate. To use the patch after publication, select the
-new Core version directly in the exit server's Go module.
+Both adapters still require Core v1.2.0. For the [macOS UDP fix](release-notes-v1.2.1.md),
+run the first command in the exit server's Go module and rebuild the server.
+Check the selected version with `go list -m github.com/romanrublev/turnrelay`.
 
 ## Upgrade the Xray adapter
 
@@ -66,7 +66,7 @@ The adapter version above is a local placeholder. Both adapters require
 the core at `v1.2.0`. Set both replacements in the host so the adapter
 and core come from the same checkout. Use `adapter=singbox`
 for sing-box. For the core alone, set only the root replacement and run
-`go get "$module@v1.2.0"` in the host.
+`go get "$module@v1.2.1"` in the host.
 
 ## Build the host
 

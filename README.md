@@ -13,11 +13,11 @@ signals network handover with `Dialer.Handover` and keeps the same
 `net.PacketConn` while TurnRelay reconnects. Packets can be lost or
 reordered during the switch.
 
-**Published Core v1.2.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
+**[TurnRelay Core v1.2.1](https://github.com/romanrublev/turnrelay/releases/tag/v1.2.1)** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
-The [local Core v1.2.1 candidate](docs/release-notes-v1.2.1.md) fixes a UDP
-port collision on macOS exit servers. Both current adapters still require
-Core v1.2.0.
+[Core v1.2.1](docs/release-notes-v1.2.1.md) fixes a UDP port collision on
+macOS exit servers. Upgrade Core in the exit server's Go module. Both
+adapters still declare Core v1.2.0 as their minimum version.
 
 For Xray-core v26.12.31, use [xray/v0.3.0](xray/README.md).
 The published [xray/v0.2.1](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray)
@@ -77,7 +77,7 @@ are experimental and separate from the released Xray adapter.
 Install the published Core and, if you embed an engine, its adapter.
 
 ```sh
-go get github.com/romanrublev/turnrelay@v1.2.0
+go get github.com/romanrublev/turnrelay@v1.2.1
 
 # Embedded Xray-core v26.12.31
 go get github.com/romanrublev/turnrelay/xray@v0.3.0
@@ -118,7 +118,7 @@ flowchart LR
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |
 
 No 24-hour soak or WAN comparison of the three TURN transports has been
-completed on Core v1.2.0.
+completed on Core v1.2.1.
 
 The separate [FinalMask + mKCP experiment](experiments/xray-finalmask/README.md)
 preserved one stream across a [WAN relay restart](experiments/xray-finalmask/WAN.md)

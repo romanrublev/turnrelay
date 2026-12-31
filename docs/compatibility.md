@@ -14,8 +14,8 @@ returns without waiting for reconnection. Verify a fresh application reply.
 
 [Core v1.2.0](release-notes-v1.2.md) supports [temporary TURN credentials](providers.md).
 Both [xray/v0.3.0 for Xray-core v26.12.31 and singbox/v1.1.0](migration.md#install-the-release)
-require this version. The [local Core v1.2.1 candidate](release-notes-v1.2.1.md)
-changes UDP port selection on Darwin exit servers.
+require this version. To pick up the UDP port fix on Darwin, select
+[Core v1.2.1](release-notes-v1.2.1.md) explicitly in the exit server module.
 For Xray-core v26.12.22, `xray/v0.2.1` selects Core v1.2.0. Hosts on
 `xray/v0.2.0` can select Core v1.2.0 explicitly. For sing-box v1.14.10,
 the host callback requires `singbox/v1.1.0` or later.

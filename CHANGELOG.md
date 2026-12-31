@@ -1,15 +1,15 @@
 # TurnRelay changelog
 
-[Русский](CHANGELOG.ru.md) · [Published v1.2.0](docs/release-notes-v1.2.md) · [Migration and rollback](docs/migration.md)
+[Русский](CHANGELOG.ru.md) · [Core v1.2.1](docs/release-notes-v1.2.1.md) · [Migration and rollback](docs/migration.md)
 
-## Core v1.2.1 · Unreleased
+## Core v1.2.1 · 31 December 2026
 
 - On Darwin, the exit server checks up to four ports when opening a UDP
   association on a wildcard address. Previously, replies could reach
   another IPv4 socket. The public API and wire format are unchanged.
 - Fixed mKCP shutdown in the FinalMask test harness. The published
   `xray/v0.3.0` and `singbox/v1.1.0` adapters still require Core v1.2.0.
-  See the [candidate notes](docs/release-notes-v1.2.1.md).
+  See the [release notes](docs/release-notes-v1.2.1.md).
 
 ## xray/v0.3.0 · 31 December 2026
 

@@ -1,8 +1,8 @@
 # TurnRelay Core v1.2.1 release rehearsal
 
-[Candidate notes](release-notes-v1.2.1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
+[Release notes](release-notes-v1.2.1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-Core v1.2.1 is a local candidate for the root Go module only. The published
+Core v1.2.1 updates the root Go module only. The published
 `xray/v0.3.0` and `singbox/v1.1.0` adapters still require [Core v1.2.0](release-notes-v1.2.md).
 
 No 24-hour result is available for v1.2.1. Run `TRIALS=1 RACE=1 make xray-transports`
