@@ -12,7 +12,6 @@ import (
 	"github.com/romanrublev/turnrelay/provider"
 	"github.com/romanrublev/turnrelay/provider/httpturn"
 	"github.com/romanrublev/turnrelay/relay/turntest"
-	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/kcp"
 )
 
@@ -79,19 +78,9 @@ func TestMKCPDynamicProviders(t *testing.T) {
 			}
 			cfg.Fetcher, cfg.Sources, cfg.TURNFallbacks = manager.Fetch, []string{"primary"}, []tr.TURNEndpoint{spare}
 			f := loopbackWithTURN(t, first, cfg, 25*time.Second)
-			watched := observedMask{serverMask{f.server, f.config.Server}, make(chan struct{})}
-			f.serverMask = internet.NewFinalMask(nil, []internet.UDPMask{watched}, nil)
 			var listener *kcp.Listener
 			withMKCP(t, f, func(p mkcpPair) {
 				listener = p.listener
-				defer func() {
-					f.server.Close()
-					select {
-					case <-watched.stopped:
-					case <-f.ctx.Done():
-						t.Error("listener still reading during shutdown")
-					}
-				}()
 				peer := p.server.RemoteAddr().String()
 				started := time.Now()
 				var slowest time.Duration

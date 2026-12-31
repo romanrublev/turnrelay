@@ -26,7 +26,6 @@ import (
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/kcp"
-	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
 const (
@@ -139,33 +138,23 @@ func (l *nodeLab) startExitWithOptions(t *testing.T, trials int, opts mux.Server
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { exit.Close() })
+	t.Cleanup(func() { closeFixture(t, exit) })
 	l.exit = exit.Addr().(*net.UDPAddr).AddrPort()
 	server, _, err := NewServer(opts, l.exit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { server.Close() })
-	// As in the multi-client fixture, observe the last listener read so
-	// shutdown cannot race another accept on a late packet.
-	mask := observedMask{serverMask{server, l.exit}, make(chan struct{})}
-	settings := &internet.MemoryStreamConfig{
-		ProtocolSettings: kcp.NewConfig(),
-		FinalMask:        internet.NewFinalMask(nil, []internet.UDPMask{mask}, nil),
-	}
+	t.Cleanup(func() { closeFixture(t, server) })
 	ctx := t.Context()
 	var workers sync.WaitGroup
-	var streams []*kcp.Connection
-	dest := xnet.DestinationFromAddr(exit.Addr())
-	listener, err := kcp.NewListener(ctx, dest.Address, dest.Port, settings, func(_ context.Context, c stat.Connection) {
+	listener := newMKCPListener(t, ctx, serverMask{server, l.exit}, func(c net.Conn, count int) {
 		// Xray serializes callbacks. Publish even unexpected accepts before
 		// any echo can convince a client that it still has its first stream.
-		streams = append(streams, c.(*kcp.Connection))
-		if err := l.publish("accepted", []byte(strconv.Itoa(len(streams)))); err != nil {
+		if err := l.publish("accepted", []byte(strconv.Itoa(count))); err != nil {
 			t.Error(err)
 			return
 		}
-		t.Logf("exit accepted stream %d", len(streams))
+		t.Logf("exit accepted stream %d", count)
 		workers.Go(func() {
 			if err := c.SetDeadline(time.Now().Add(90 * time.Second)); err != nil {
 				t.Error(err)
@@ -176,26 +165,11 @@ func (l *nodeLab) startExitWithOptions(t *testing.T, trials int, opts mux.Server
 			}
 		})
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
-		exit.Close()
-		server.Close()
-		select {
-		case <-mask.stopped:
-		case <-time.After(5 * time.Second):
-			t.Error("exit reader did not stop")
-			return
+		if got := listener.shutdown(t); got != trials {
+			t.Errorf("exit counted %d mKCP streams for %d trials", got, trials)
 		}
-		if len(streams) != trials {
-			t.Errorf("exit counted %d mKCP streams for %d trials", len(streams), trials)
-		}
-		for _, c := range streams {
-			if c.State() != kcp.StateTerminated {
-				c.SetState(kcp.StateTerminated)
-			}
-		}
+		closeFixture(t, exit)
 		done := make(chan struct{})
 		go func() {
 			workers.Wait()
@@ -206,17 +180,6 @@ func (l *nodeLab) startExitWithOptions(t *testing.T, trials int, opts mux.Server
 		case <-time.After(5 * time.Second):
 			t.Error("exit workers did not stop")
 		}
-		// SetState schedules Terminate asynchronously. Wait for removal
-		// before Close can attempt to terminate those streams again.
-		until := time.Now().Add(5 * time.Second)
-		for listener.ActiveConnections() > 0 {
-			if time.Now().After(until) {
-				t.Error("exit streams still active")
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		listener.Close()
 	})
 	workers.Go(func() {
 		for {
@@ -392,7 +355,7 @@ func (r *nodeResult) exchange(t *testing.T, cfg turnrelay.Config, barrier func(s
 	if err != nil {
 		return err
 	}
-	defer c.(*kcp.Connection).SetState(kcp.StateTerminated)
+	defer terminateMKCP(c)
 	if _, err := r.echo(c, 64, time.Now().Add(10*time.Second)); err != nil {
 		return fmt.Errorf("warmup: %w", err)
 	}

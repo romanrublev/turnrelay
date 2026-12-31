@@ -2,7 +2,6 @@ package finalmask
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/kcp"
-	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
 func clientCount(t *testing.T) int {
@@ -40,32 +38,45 @@ func TestMKCPMultiClientAuto(t *testing.T) {
 	runMultiClient(t, autoLoopback(t), clientCount(t), true)
 }
 
-// Xray's listener reads synchronously until the first error. Observe that
-// final read to know no packet can recreate a stream during teardown.
-type observedMask struct {
-	serverMask
-	stopped chan struct{}
-}
-
-func (m observedMask) WrapPacketConnServer(ctx context.Context, base net.PacketConn) (net.PacketConn, error) {
-	pc, err := m.serverMask.WrapPacketConnServer(ctx, base)
+func TestMKCPStopReadingKeepsWrites(t *testing.T) {
+	f := loopback(t)
+	mask := observedMask{serverMask: serverMask{f.server, f.config.Server}}
+	server, err := mask.WrapPacketConnServer(f.ctx, nil)
 	if err != nil {
-		return nil, err
+		t.Fatal(err)
 	}
-	return observedReader{pc, m.stopped}, nil
-}
-
-type observedReader struct {
-	net.PacketConn
-	stopped chan struct{}
-}
-
-func (r observedReader) ReadFrom(p []byte) (int, net.Addr, error) {
-	n, addr, err := r.PacketConn.ReadFrom(p)
+	defer closeFixture(t, server)
+	client, err := f.clientMask.DialUDP(f.ctx, f.dest)
 	if err != nil {
-		close(r.stopped)
+		t.Fatal(err)
 	}
-	return n, addr, err
+	defer closeFixture(t, client)
+	deadline, _ := f.ctx.Deadline()
+	if err := client.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("outstanding segment")
+	if n, err := client.Write(want); err != nil || n != len(want) {
+		t.Fatalf("client write: %d bytes, %v", n, err)
+	}
+	buf := make([]byte, MaxPacket)
+	n, peer, err := server.ReadFrom(buf)
+	if err != nil || !bytes.Equal(buf[:n], want) {
+		t.Fatalf("server read: %d bytes, %v", n, err)
+	}
+
+	// A flush already in progress can write after Xray's final ReadFrom.
+	go server.ReadFrom(buf)
+	if err := mask.stopReading(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := server.WriteTo(want, peer); err != nil || n != len(want) {
+		t.Fatalf("write after final read: %d bytes, %v", n, err)
+	}
+	checkBytes(t, client, want)
 }
 
 type streamPair struct {
@@ -77,41 +88,16 @@ type streamPair struct {
 func runMultiClient(t *testing.T, f *fixture, count int, restartTURN bool) {
 	t.Helper()
 	started := time.Now()
-	accepted := make(chan net.Conn, count)
-	mask := observedMask{serverMask{f.server, f.config.Server}, make(chan struct{})}
-	settings := &internet.MemoryStreamConfig{
-		ProtocolSettings: kcp.NewConfig(),
-		FinalMask:        internet.NewFinalMask(nil, []internet.UDPMask{mask}, nil),
-	}
-	listener, err := kcp.NewListener(f.ctx, f.dest.Address, f.dest.Port, settings, func(_ context.Context, conn stat.Connection) {
-		select {
-		case accepted <- conn:
-		default:
-			t.Error("unexpected mKCP connection")
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-
+	listener, accepted := f.listenMKCP(t, count)
 	pairs := make([]streamPair, count)
 	closeStreams := sync.OnceFunc(func() {
-		// Stop packet input before removing conversation IDs. A late ACK
-		// for a removed ID would otherwise be accepted as a fresh stream.
-		f.server.Close()
-		select {
-		case <-mask.stopped:
-		case <-f.ctx.Done():
-			t.Error("listener still reading after mux shutdown")
+		if got := listener.shutdown(t); got != count {
+			t.Errorf("accepted %d mKCP streams, want %d", got, count)
 		}
 		for _, pair := range pairs {
 			if pair.client != nil {
-				pair.client.(*kcp.Connection).SetState(kcp.StateTerminated)
-				pair.f.client.Close()
-			}
-			if pair.server != nil {
-				pair.server.(*kcp.Connection).SetState(kcp.StateTerminated)
+				terminateMKCP(pair.client)
+				closeFixture(t, pair.f.client)
 			}
 		}
 	})
@@ -130,6 +116,7 @@ func runMultiClient(t *testing.T, f *fixture, count int, restartTURN bool) {
 		}
 		cfg := &internet.MemoryStreamConfig{ProtocolSettings: kcp.NewConfig(), FinalMask: p.f.clientMask}
 		begin := time.Now()
+		var err error
 		p.client, err = kcp.DialKCP(f.ctx, f.dest, cfg)
 		if err != nil {
 			t.Fatal(err)

@@ -59,8 +59,6 @@ func TestMKCPSharedIssuer(t *testing.T) {
 		Sources: []string{"primary"}, Fetcher: manager.Fetch,
 		TURNFallbacks: []turnrelay.TURNEndpoint{{Source: "spare", Transport: turnrelay.TransportUDP}},
 	}, 20*time.Second)
-	watched := observedMask{serverMask{f.server, f.config.Server}, make(chan struct{})}
-	f.serverMask = internet.NewFinalMask(nil, []internet.UDPMask{watched}, nil)
 	var listener *kcp.Listener
 	var other *fixture
 	withMKCP(t, f, func(p mkcpPair) {
@@ -71,7 +69,7 @@ func TestMKCPSharedIssuer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer c.(*kcp.Connection).SetState(kcp.StateTerminated)
+		defer terminateMKCP(c)
 		deadline, _ := f.ctx.Deadline()
 		if err := c.SetDeadline(deadline); err != nil {
 			t.Fatal(err)
@@ -86,16 +84,6 @@ func TestMKCPSharedIssuer(t *testing.T) {
 		case <-f.ctx.Done():
 			t.Fatal(f.ctx.Err())
 		}
-		defer s.(*kcp.Connection).SetState(kcp.StateTerminated)
-		defer func() {
-			// Quiesce the listener before terminating either conversation.
-			f.server.Close()
-			select {
-			case <-watched.stopped:
-			case <-f.ctx.Done():
-				t.Error("listener did not stop")
-			}
-		}()
 		if err := s.SetDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
