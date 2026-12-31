@@ -324,11 +324,7 @@ func (s *Server) assocFor(ctx context.Context, peer net.Addr, id uint16, udp net
 	if a, ok := s.assocs[key]; ok {
 		return a, nil
 	}
-	bind := ":0"
-	if s.o.Bind != "" {
-		bind = net.JoinHostPort(s.o.Bind, "0")
-	}
-	pc, err := s.lc.ListenPacket(ctx, "udp", bind)
+	pc, err := s.listenAssocUDP(ctx)
 	if err != nil {
 		return nil, err
 	}
