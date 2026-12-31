@@ -1,5 +1,7 @@
 {
-  "core": "v1.2.0",
+  "core": "v1.2.1",
+  "core_only": true,
+  "adapter_core": "v1.2.0",
   "xray": "v0.3.0",
   "singbox": "v1.1.0"
 }
