@@ -31,7 +31,7 @@ collisions, the attempt limit and cancellation.
 The [FinalMask tests](../experiments/xray-finalmask/multiclient_test.go)
 now stop reads while keeping writes available during mKCP shutdown and wait
 for echo handlers to finish. Only the test harness changed for mKCP.
-Xray-core, the transport and test timeouts are unchanged.
+Xray-core, the transport and the 90-second timeout for the FinalMask test package are unchanged.
 
 These local checks do not establish the cause of the earlier CI timeout.
 There are no WAN, CI or 24-hour soak results for this candidate.
