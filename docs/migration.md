@@ -16,7 +16,7 @@ Use the versioned package. Older formulas that build `--HEAD` expect
 
 ## Install the release
 
-From your host module, install the core and only the adapter you use.
+From your host module, install the published Core and only the adapter you use.
 Remove any local TurnRelay replacements first, including workspace overrides.
 
 ```sh
@@ -26,6 +26,10 @@ go get github.com/romanrublev/turnrelay/singbox@v1.1.0
 # Optional experimental adapter for Xray-core v26.12.31
 go get github.com/romanrublev/turnrelay/xray@v0.3.0
 ```
+
+Both adapters require Core v1.2.0. [Core v1.2.1](release-notes-v1.2.1.md)
+is a local candidate. To use the patch after publication, select the
+new Core version directly in the exit server's Go module.
 
 ## Upgrade the Xray adapter
 
@@ -76,9 +80,10 @@ go mod tidy
 go build -mod=readonly ./...
 ```
 
-`make consumers` tests three fresh hosts through a temporary file proxy.
-`make release-check` repeats the imports with the [target versions](../release/versions.json)
-and no local replacements in the packaged manifests. Neither command
+`make consumers` tests the local modules in three fresh hosts through a
+temporary file proxy. [`make release-check`](release-v1.md#prepare-local-manifests)
+tests the candidate Core alone and with each published adapter. Each host
+requires Core directly without a local replacement. Neither command
 publishes modules. See the [compatibility matrix](compatibility.md).
 
 ## Change the host

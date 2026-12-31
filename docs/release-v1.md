@@ -1,13 +1,11 @@
-# TurnRelay Core v1.2.0 release rehearsal
+# TurnRelay Core v1.2.1 release rehearsal
 
-[Release notes](release-notes-v1.2.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
+[Candidate notes](release-notes-v1.2.1.md) · [Go API](api-v1.md) · [Compatibility](compatibility.md)
 
-Core v1.2.0 covers the Go library. The adapters use separate tags
-and require registration by the host. The release does not imply
-upstream acceptance.
+Core v1.2.1 is a local candidate for the root Go module only. The published
+`xray/v0.3.0` and `singbox/v1.1.0` adapters still require [Core v1.2.0](release-notes-v1.2.md).
 
-No 24-hour result is available for v1.2.0. Earlier runs use different
-worker and socket shutdown logic. Run `TRIALS=1 RACE=1 make xray-transports`
+No 24-hour result is available for v1.2.1. Run `TRIALS=1 RACE=1 make xray-transports`
 for a separate local check of the UDP, TCP and TLS paths.
 [`TestSoak`](../benchmark_test.go) checks steady loopback echoes without
 calling `Handover`. The [worker tests](../mux/worker_test.go) exercise the
@@ -43,6 +41,8 @@ outside the tracked tree. Record the Git revision, toolchain and platform.
 | Check | Evidence to retain |
 | --- | --- |
 | `make check xray-main` | Vet, race tests, module integrity, stable and development Xray runs on both platforms |
+| `go test -race -count=1 ./exit` on macOS | [Darwin tests](../exit/server_darwin_test.go) for occupied UDP ports, bounded retries and cancellation |
+| `make check-xray-examples` | Paired example, FinalMask shutdown and provider tests on loopback |
 | `make mixed` | Both 0.7.0-beta ↔ v1 directions with independent binaries and a pinned peer |
 | `make consumers candidate release-check` | Module selection logs and successful tests from temporary host projects |
 | `make integration impairment` | Independent coturn exchange, controlled losses and first response after handover |
@@ -62,26 +62,24 @@ while ps -p "$pid" -o etime=,pcpu=,rss=; do sleep 60; done > "$HOME/turnrelay-so
 
 ## Prepare local manifests
 
-[versions.json](../release/versions.json) records the module versions.
-Before the new Core tag is available, set `adapter_core` to the published
-Core version required by both checked-in adapters. The candidate and release checks substitute the intended
-Core version in temporary adapter manifests. Keep [development replacements](migration.md#build-locally)
-in the local host. The checks use separate temporary projects without host
-replacements.
+In [versions.json](../release/versions.json), `core_only` is true and
+`adapter_core` records the published dependency v1.2.0. The candidate and
+release checks fetch unchanged adapter archives from the Go module cache
+or the configured Go proxy. Each temporary adapter host directly requires
+the new Core. The [checks](../test/compat/consumer.py) verify all three
+hosts' module selections without `replace` directives.
 
 | Command | Versions supplied by the temporary proxy |
 | --- | --- |
-| `make consumers` | Checked-in manifests, local Core under the adapter pin and placeholder adapter versions |
-| `make candidate` | Each target with an added `-rc.1` suffix, local replacements removed |
-| `make release-check` | Exact target versions, local replacements removed |
-| `make release-stage` | Same target imports on a clean checkout, then local manifest export |
+| `make consumers` | Development mode uses local Core as v1.2.0 and local adapters as v0.0.0 |
+| `make candidate` | Local Core as v1.2.1-rc.1 with the published adapters |
+| `make release-check` | Local Core as v1.2.1 with the published adapters |
+| `make release-stage` | Same imports as `make release-check` from a clean checkout, then export the Core manifest |
 
-The tests verify the module selections in each host. The last command saves
-three tested `go.mod` files and a `manifest.json` with the source revision,
-intended tags and file hashes in `dist/rehearsal/<commit>/`. Existing files
-must match. Keep the output local. It contains no public proxy checksums
-and creates no tags. Dependencies outside this project must be cached or
-downloadable.
+`make release-stage` saves only the root `go.mod` and a `manifest.json`
+with the source revision, intended Core tag and manifest hash in
+`dist/rehearsal/<commit>/`. Existing files must match. Keep the output
+local. These commands create no tags and publish no modules.
 
 ## API, attribution and client handoff
 
@@ -104,18 +102,12 @@ stamp. Do not claim reproducible builds from the tag alone. Review the
 
 ## Verify versioned imports
 
-Verify the root import first. For each adapter, check the staged manifest,
-remove any development replacement, run `go mod tidy` against the real root,
-review the sums and repeat tests from a clean host before tagging. Verify
-the [versioned imports](migration.md#install-the-release) from fresh Go
-modules after each tag.
-
-The Xray-core v26.12.31 update uses `xray/v0.3.0` with the existing
-Core `v1.2.0` and `singbox/v1.1.0` tags. For subsequent updates, publish
-only after explicit approval. Once the public Go proxy serves an adapter,
-remove any local replacement from `examples/xray-paired/go.mod`, run
-`go mod tidy` there and repeat `make check-xray-examples`. Verify
-the example outside the checkout with `GOWORK=off`.
+Review the staged Core manifest and publish only after explicit approval.
+Once the public Go proxy serves the new Core tag, repeat the three imports
+in fresh modules with `GOWORK=off`. Require the new Core directly in each
+host, review the sums and verify the selected versions with `go list -m all`.
+Leave both adapter tags unchanged. Keep the [install commands](migration.md#install-the-release)
+on the published version until verification succeeds.
 
 ## Follow-up validation
 

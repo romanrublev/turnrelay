@@ -13,7 +13,11 @@ signals network handover with `Dialer.Handover` and keeps the same
 `net.PacketConn` while TurnRelay reconnects. Packets can be lost or
 reordered during the switch.
 
-**Core v1.2.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
+**Published Core v1.2.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
+
+The [local Core v1.2.1 candidate](docs/release-notes-v1.2.1.md) fixes a UDP
+port collision on macOS exit servers. Both current adapters still require
+Core v1.2.0.
 
 For Xray-core v26.12.31, use [xray/v0.3.0](xray/README.md).
 The published [xray/v0.2.1](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray)
@@ -70,7 +74,7 @@ are experimental and separate from the released Xray adapter.
 
 ## Install in a Go application
 
-Add the core to your module. Pick an optional adapter if you embed an engine.
+Install the published Core and, if you embed an engine, its adapter.
 
 ```sh
 go get github.com/romanrublev/turnrelay@v1.2.0
@@ -129,7 +133,7 @@ make xray                 # embedded Xray and a loopback TURN server
 make check                # core, both adapters, race detector, manifests
 make check-xray-examples  # paired example and FinalMask lab
 make xray-transports      # mKCP across UDP, TCP and TLS relay restarts
-make release-check        # fresh Go hosts using a local file proxy
+make release-check        # local Core with the published adapters in fresh hosts
 ```
 
 [The paired-node test](xray/turnrelay_test.go) starts both ends and verifies

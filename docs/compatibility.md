@@ -13,7 +13,9 @@ The application signals network changes with `Dialer.Handover`. The call
 returns without waiting for reconnection. Verify a fresh application reply.
 
 [Core v1.2.0](release-notes-v1.2.md) supports [temporary TURN credentials](providers.md).
-For v26.12.31, use the [xray/v0.3.0](migration.md#install-the-release).
+Both [xray/v0.3.0 for Xray-core v26.12.31 and singbox/v1.1.0](migration.md#install-the-release)
+require this version. The [local Core v1.2.1 candidate](release-notes-v1.2.1.md)
+changes UDP port selection on Darwin exit servers.
 For Xray-core v26.12.22, `xray/v0.2.1` selects Core v1.2.0. Hosts on
 `xray/v0.2.0` can select Core v1.2.0 explicitly. For sing-box v1.14.10,
 the host callback requires `singbox/v1.1.0` or later.
@@ -91,11 +93,11 @@ daily at 06:17 UTC.
 | Scope | Command and expected evidence |
 | --- | --- |
 | macOS arm64 and Linux arm64 | `make check xray-main` checks the core and both adapters, including race detection, and the earlier Xray snapshot. Record OS, architecture, toolchain and commit for each run. |
-| Fresh Go consumers | `make release-check` tests the core and each adapter through a local file proxy. Inspect selected versions. `make release-stage` repeats the rehearsal and saves the tested manifests on a clean tree. |
+| Fresh Go consumers | `make release-check` tests the local Core alone and with each published adapter. Inspect selected versions. `make release-stage` repeats the imports and saves [only the Core manifest](release-v1.md#prepare-local-manifests) on a clean tree. |
 | Legacy peers | `make mixed` exercises both directions with `v0.7.0-beta` in Git history. Scope is paired, pinned and authenticated SRTP over local TURN, excluding exit, VPNRouter and packaged clients. |
 | Independent implementation | `make integration` uses Docker, coturn, WireGuard and a separate peer. Verify the HTTP reply and four connections in one group. |
 | Impaired link | `make impairment` expects 95 replies to 100 requests with five deliberate drops on each local relay. Record the first verified reply after explicit handover. |
-| Stability | [Measurements](benchmarks.md) and [sampling instructions](release-v1.md) describe the 24-hour check. Results from earlier revisions do not establish 24-hour stability on v1.2.0. |
+| Stability | [Measurements](benchmarks.md) and [sampling instructions](release-v1.md) describe the 24-hour check. Earlier runs do not establish 24-hour stability on v1.2.1. |
 
 Local checks do not establish WAN performance, independent host coverage,
 compatibility with future engine releases or public proxy availability.

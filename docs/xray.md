@@ -131,7 +131,7 @@ make candidate
   explicitly signals handover after waiting for the old peer handlers to
   leave. The test shortens their idle timeout to two seconds. This does
   not establish automatic outage detection.
-- [Candidate simulation](../test/compat/consumer.py) checks temporary
-  versioned packages with the local replacements removed.
+- [Candidate simulation](release-v1.md#prepare-local-manifests) tests the
+  local Core with the published Xray adapter in a host without replacements.
 - [Network experiments](benchmarks.md) characterize the core separately.
   They do not measure an Xray deployment.
