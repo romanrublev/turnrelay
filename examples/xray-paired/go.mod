@@ -62,6 +62,3 @@ require (
 	layeh.com/gopher-luar v1.0.11 // indirect
 	lukechampine.com/blake3 v1.5.3 // indirect
 )
-
-// Use the local adapter until xray/v0.3.0 is published.
-replace github.com/romanrublev/turnrelay/xray => ../../xray

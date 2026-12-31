@@ -81,6 +81,8 @@ github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWb
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
 github.com/romanrublev/turnrelay v1.2.0 h1:S+W+pgy9YF20/i36dLY/K5h1rHanaTcHg0qO7F6sA3M=
 github.com/romanrublev/turnrelay v1.2.0/go.mod h1:5UJKrzPxIhicK2jBXl4GmeF+1nzGMyR2a4N0hew6BZY=
+github.com/romanrublev/turnrelay/xray v0.3.0 h1:L4PX8qsvyTSxE5tMaPETrwL4WJRPRXYTJ4POYsAnTHo=
+github.com/romanrublev/turnrelay/xray v0.3.0/go.mod h1:ZyS+vPhGelXJs6nP5FpCQtm5ez9lJt/sJF2UTiKZkGQ=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/vishvananda/netlink v1.3.1 h1:3AEMt62VKqz90r0tmNhog0r/PpWKmrEShJU0wJW6bV0=

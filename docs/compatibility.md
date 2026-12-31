@@ -64,7 +64,7 @@ examples use separate Go modules pinned to Xray-core v26.12.31.
 
 | Command | Scope | Limit |
 | --- | --- | --- |
-| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | The [example manifest](../examples/xray-paired/go.mod) uses published Core and a local replacement for the adapter. The host signals the restart. |
+| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | The [example manifest](../examples/xray-paired/go.mod) pins published Core v1.2.0 and xray/v0.3.0. The host signals the restart. |
 | [`make xray-dynamic`](../examples/xray-dynamic/README.md) | One mKCP stream across three TURN accounts, including fallback after HTTP 429. | Local Core and paired FinalMask on loopback. The issuer and relays run in the example process. |
 | [`make xray-finalmask`](../experiments/xray-finalmask/README.md) | Multiple mKCP clients on one UDP FinalMask listener, explicit and automatic recovery. | The paired mask is independent of Xray's built-in TURN client and the released adapter. |
 | [`make xray-transports`](../experiments/xray-finalmask/TRANSPORTS.md) | Local core with mKCP. Exercises UDP, TCP and verified TLS to TURN. | Temporary local replacement, IPv4 loopback only. |

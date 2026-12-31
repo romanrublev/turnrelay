@@ -111,12 +111,11 @@ the [versioned imports](migration.md#install-the-release) from fresh Go
 modules after each tag.
 
 The Xray-core v26.12.31 update uses `xray/v0.3.0` with the existing
-Core `v1.2.0` and `singbox/v1.1.0` tags.
-Publish only after explicit approval. Once the public Go proxy serves the
-adapter, remove its local replacement from `examples/xray-paired/go.mod`,
-run `go mod tidy` there and repeat `make check-xray-examples`. Verify
-the example outside the checkout with `GOWORK=off` before updating the
-installation commands and marking the adapter as published.
+Core `v1.2.0` and `singbox/v1.1.0` tags. For subsequent updates, publish
+only after explicit approval. Once the public Go proxy serves an adapter,
+remove any local replacement from `examples/xray-paired/go.mod`, run
+`go mod tidy` there and repeat `make check-xray-examples`. Verify
+the example outside the checkout with `GOWORK=off`.
 
 ## Follow-up validation
 
