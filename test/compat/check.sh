@@ -36,7 +36,8 @@ case "${1:-}" in
     check_xray xray "$version"
     ;;
   xray-main)
-    check_xray xray v1.260327.1-0.20261221023941-900fb489636b
+    # First main revision with the single-outbound session API (XTLS/Xray-core#7830).
+    check_xray xray v1.260327.1-0.20261230043931-dac0d69edc43
     ;;
   xray-tip)
     # Resolve once so both tests use the same commit even if main advances.

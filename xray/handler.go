@@ -107,11 +107,10 @@ func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 }
 
 func (h *Handler) run(ctx context.Context, r buf.Reader, w buf.Writer, pumps *sync.WaitGroup) error {
-	outs := session.OutboundsFromContext(ctx)
-	if len(outs) == 0 || outs[len(outs)-1] == nil {
+	ob := session.OutboundFromContext(ctx)
+	if ob == nil {
 		return ErrTarget
 	}
-	ob := outs[len(outs)-1]
 	if !h.matches(ob.Target) || (ob.OriginalTarget.IsValid() && !h.matches(ob.OriginalTarget)) {
 		return ErrTarget
 	}
