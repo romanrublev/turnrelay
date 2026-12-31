@@ -15,7 +15,7 @@ reordered during the switch.
 
 **Core v1.2.0** · Go 1.27 · GPL-3.0 · [Roadmap](ROADMAP.md)
 
-For Xray-core v26.12.31, try the [local xray/v0.3.0 candidate](xray/README.md).
+For Xray-core v26.12.31, use [xray/v0.3.0](xray/README.md).
 The published [xray/v0.2.1](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray)
 targets v26.12.22. Register either Xray adapter or [singbox/v1.1.0](singbox/README.md) in Go.
 Stock Xray-core and sing-box binaries cannot load these adapters from JSON.
@@ -75,8 +75,8 @@ Add the core to your module. Pick an optional adapter if you embed an engine.
 ```sh
 go get github.com/romanrublev/turnrelay@v1.2.0
 
-# Embedded Xray-core v26.12.22
-go get github.com/romanrublev/turnrelay/xray@v0.2.1
+# Embedded Xray-core v26.12.31
+go get github.com/romanrublev/turnrelay/xray@v0.3.0
 
 # Embedded sing-box
 go get github.com/romanrublev/turnrelay/singbox@v1.1.0
@@ -108,7 +108,7 @@ flowchart LR
 
 | Host | Verified locally on macOS arm64 | How to use it |
 | --- | --- | --- |
-| [Xray-core v26.12.31](xray/README.md) | Real dispatcher, two-way UDP over local Pion TURN, two isolated flows across a host-signaled restart | Register the local `xray/v0.3.0` candidate in Go |
+| [Xray-core v26.12.31](xray/README.md) | Real dispatcher, two-way UDP over local Pion TURN, two isolated flows across a host-signaled restart | Register `xray/v0.3.0` in Go |
 | [Xray snapshot dac0d69edc43](test/compat/check.sh) | Same tests with the local core on an earlier commit | `make xray-main` uses the same adapter source |
 | [sing-box 1.14.10](singbox/README.md) | Outbound registry, lifecycle, fixed-peer UDP and optional exit TCP/UDP | Register the external Go module |
 | Mihomo 1.19.35 | Link test with `adapter/outbound` | No runtime adapter yet |

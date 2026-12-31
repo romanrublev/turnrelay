@@ -16,7 +16,7 @@ TurnRelay — **встраиваемая библиотека на Go для о�
 
 **Ядро v1.2.0** · Go 1.27 · GPL-3.0 · [Планы](ROADMAP.ru.md)
 
-Для Xray-core v26.12.31 доступен [локальный кандидат xray/v0.3.0](xray/README.md).
+Для Xray-core v26.12.31 доступен [xray/v0.3.0](xray/README.md).
 Опубликованный [xray/v0.2.1](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray)
 подходит для v26.12.22. Адаптеры Xray и [singbox/v1.1.0](singbox/README.md)
 регистрируются в коде приложения на Go. Подключить их через JSON нельзя.
@@ -79,8 +79,8 @@ FinalMask и автоматическое восстановление пока 
 ```sh
 go get github.com/romanrublev/turnrelay@v1.2.0
 
-# Встроенный Xray-core v26.12.22
-go get github.com/romanrublev/turnrelay/xray@v0.2.1
+# Встроенный Xray-core v26.12.31
+go get github.com/romanrublev/turnrelay/xray@v0.3.0
 
 # Встроенный sing-box
 go get github.com/romanrublev/turnrelay/singbox@v1.1.0
@@ -113,7 +113,7 @@ flowchart LR
 
 | Движок | Что проверено локально на macOS arm64 | Подключение |
 | --- | --- | --- |
-| [Xray-core v26.12.31](xray/README.md) | Диспетчер Xray, UDP в обе стороны через локальный Pion TURN, изоляция и восстановление двух потоков по сигналу хоста | Локальный кандидат `xray/v0.3.0` регистрируется из Go |
+| [Xray-core v26.12.31](xray/README.md) | Диспетчер Xray, UDP в обе стороны через локальный Pion TURN, изоляция и восстановление двух потоков по сигналу хоста | Адаптер `xray/v0.3.0` регистрируется из Go |
 | [Xray dac0d69edc43](test/compat/check.sh) | Те же тесты с локальным ядром на предыдущей ревизии | `make xray-main` использует тот же код адаптера |
 | [sing-box 1.14.10](singbox/README.md) | Регистрация и остановка, UDP до заданного узла, TCP и UDP через отдельный exit | Внешний Go-модуль |
 | Mihomo 1.19.35 | Совместная сборка с `adapter/outbound` | Адаптера для передачи данных пока нет |

@@ -1,6 +1,6 @@
 # Xray-core integration decision
 
-The [local xray/v0.3.0 candidate](../xray/README.md) pairs
+The [xray/v0.3.0 adapter](../xray/README.md) pairs
 Core v1.2.0 with embedded Xray-core [v26.12.31](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31)
 (`b1ed35bdafa1`). Register it in Go. Stock JSON alone cannot load it.
 For v26.12.22, keep `xray/v0.2.1`. For v26.11.9, keep `xray/v0.1.2`.

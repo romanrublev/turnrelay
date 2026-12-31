@@ -16,20 +16,23 @@ repository root to exercise the pinned adapter with the local Core.
 
 ## Register a handler
 
-For **Xray-core v26.12.31**, use the [local build instructions](../docs/migration.md#build-locally)
-with the `xray/v0.3.0` candidate. The [paired example](../examples/xray-paired/)
-already selects this checkout. Run `make xray-paired` at the repository root.
+For **Xray-core v26.12.31**, install the adapter and Core in your Go 1.27 host
+module. Remove local TurnRelay replacements first.
+
+```sh
+go get github.com/romanrublev/turnrelay@v1.2.0 github.com/romanrublev/turnrelay/xray@v0.3.0
+```
+
+To run the [paired example](../examples/xray-paired/), use `make xray-paired`
+at the repository root.
 
 **Upgrading from v0.2.x**. Xray now stores a [single outbound](https://github.com/XTLS/Xray-core/pull/7830)
 in each context. Hosts calling `core.Dial` need no changes. Hosts constructing
 contexts directly must use `session.ContextWithOutbound(ctx, ob)`. Missing
 outbounds and mismatched original targets are rejected before opening a socket.
 
-For Xray-core v26.12.22, use the published adapter in a host without local replacements.
-
-```sh
-go get github.com/romanrublev/turnrelay@v1.2.0 github.com/romanrublev/turnrelay/xray@v0.2.1
-```
+For Xray-core v26.12.22, keep
+[`xray/v0.2.1`](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray).
 
 **Upgrading from v0.1.x**. Register via `v.Outbound.AddHandler` in
 Xray-core v26.12.22 or v26.12.31. Direct callers of `Handler.Dispatch` must pass

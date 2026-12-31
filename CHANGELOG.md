@@ -2,15 +2,14 @@
 
 [Русский](CHANGELOG.ru.md) · [Release notes](docs/release-notes-v1.2.md) · [Migration and rollback](docs/migration.md)
 
-## xray/v0.3.0 · Unreleased
+## xray/v0.3.0 · 31 December 2026
 
 - Updated the experimental Go outbound, examples and FinalMask lab to
   Xray-core v26.12.31. The adapter checks the current outbound and its
   original target through the [single-outbound API](https://github.com/XTLS/Xray-core/pull/7830).
   Use `xray/v0.2.1` for v26.12.22. Core stays at v1.2.0.
-- The paired example uses the local adapter until publication.
-  CI checks its version against the release manifest and tests upstream
-  Xray daily.
+- CI checks the adapter version in the paired example against the release
+  manifest and tests upstream Xray daily.
 
 ## xray/v0.2.1 and singbox/v1.1.0 · 24 December 2026
 

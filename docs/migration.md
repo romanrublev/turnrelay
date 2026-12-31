@@ -23,13 +23,13 @@ Remove any local TurnRelay replacements first, including workspace overrides.
 go get github.com/romanrublev/turnrelay@v1.2.0
 # Optional sing-box adapter
 go get github.com/romanrublev/turnrelay/singbox@v1.1.0
-# Optional experimental adapter for Xray-core v26.12.22
-go get github.com/romanrublev/turnrelay/xray@v0.2.1
+# Optional experimental adapter for Xray-core v26.12.31
+go get github.com/romanrublev/turnrelay/xray@v0.3.0
 ```
 
 ## Upgrade the Xray adapter
 
-For Xray-core v26.12.31, [build the xray/v0.3.0 candidate locally](#build-locally).
+For Xray-core v26.12.31, install `xray/v0.3.0` as shown above.
 The [session API changed](https://github.com/XTLS/Xray-core/pull/7830).
 If you construct a dispatch context yourself, pass a single
 `*session.Outbound` to `session.ContextWithOutbound`. The usual

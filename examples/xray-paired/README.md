@@ -12,7 +12,7 @@ certificate. It needs no external TURN service, Xray executable or config
 file.
 
 [go.mod](go.mod) pins TurnRelay Core v1.2.0 and Xray-core v26.12.31
-(`b1ed35bdafa1`). The `xray/v0.3.0` candidate comes from [the local
+(`b1ed35bdafa1`). This checkout selects `xray/v0.3.0` from [the local
 adapter](../../xray/) via `replace`. Run this example inside the checkout.
 For a standalone example with published dependencies on Xray-core v26.12.22,
 use [the v0.2.1 example](https://github.com/romanrublev/turnrelay/tree/17cc33668d45078e9953e965a3ea357badfbd3a4/examples/xray-paired).

@@ -13,7 +13,7 @@ The application signals network changes with `Dialer.Handover`. The call
 returns without waiting for reconnection. Verify a fresh application reply.
 
 [Core v1.2.0](release-notes-v1.2.md) supports [temporary TURN credentials](providers.md).
-For v26.12.31, use the [local xray/v0.3.0 candidate](migration.md#build-locally).
+For v26.12.31, use the [xray/v0.3.0](migration.md#install-the-release).
 For Xray-core v26.12.22, `xray/v0.2.1` selects Core v1.2.0. Hosts on
 `xray/v0.2.0` can select Core v1.2.0 explicitly. For sing-box v1.14.10,
 the host callback requires `singbox/v1.1.0` or later.
@@ -26,7 +26,7 @@ cover single-worker UDP rotation only.
 
 | Host and revision | What the check exercises | Boundary |
 | --- | --- | --- |
-| [Xray-core v26.12.31](../xray/go.mod) · `b1ed35bdafa1` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Local `xray/v0.3.0` candidate. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
+| [Xray-core v26.12.31](../xray/go.mod) · `b1ed35bdafa1` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Experimental `xray/v0.3.0`. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
 | [Xray-core snapshot](../test/compat/check.sh) · `dac0d69edc43` | `make xray-main` repeats vet and race tests on the same adapter source with the local core. | First snapshot with the new outbound API. |
 | [Xray-core v26.12.22](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray) · `cb0b20ee851d` | Published `xray/v0.2.1` uses the previous session API. | Keep this adapter if your host still uses `session.OutboundsFromContext`. |
 | [Xray-core v26.11.9](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray) · `676eaf66f8f0` | Published `xray/v0.1.2` uses the older outbound manager and `transport.Link`. | Historical release. See [migration](migration.md) before updating the embedded host. |
@@ -37,13 +37,15 @@ See the [Xray design](xray.md) for the public registration interface, allocation
 budget and the [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718). Upstream
 acceptance is independent of the core release.
 
-## Xray adapter v0.3.0 candidate checks on 2026-12-31
+## Xray adapter v0.3.0 checks on 2026-12-31
 
 On macOS arm64 with Go 1.27.2 the adapter passed ten consecutive runs
 with the race detector. Both the pinned release and `make xray-main`
 passed the credential renewal test with the local Core. `make xray-tip`
 resolved to `b1ed35bdafa1`. The two-flow restart example, mKCP provider
 tests and five local transport combinations passed on loopback.
+Three race-enabled runs passed on Linux arm64 with Go 1.27.5 in a
+network-isolated container. Linux amd64 coverage was limited to compilation.
 Earlier WAN measurements refer to other revisions.
 
 ## Xray adapter v0.2.0 checks on 2026-12-24
