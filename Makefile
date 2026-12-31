@@ -84,6 +84,9 @@ xray-nodes:
 	@python3 experiments/xray-finalmask/nodes.py
 check-xray-examples:
 	@set -e; export GOWORK=off; \
+	adapter=$$(cd examples/xray-paired && go list -mod=readonly -m -f '{{.Version}}' github.com/romanrublev/turnrelay/xray); \
+	expected=$$(python3 -c 'import json; print(json.load(open("release/versions.json"))["xray"])'); \
+	[ "$$adapter" = "$$expected" ] || { echo "paired example selects xray/$$adapter, expected xray/$$expected" >&2; exit 1; }; \
 	pin=$$(cd xray && go list -mod=readonly -m github.com/xtls/xray-core); \
 	for dir in examples/xray-paired examples/xray-dynamic experiments/xray-finalmask; do \
 		selected=$$(cd "$$dir" && go list -mod=readonly -m github.com/xtls/xray-core); \
