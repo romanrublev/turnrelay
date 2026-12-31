@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import zipfile
@@ -14,12 +15,14 @@ RELEASE = json.loads((ROOT / 'release/versions.json').read_text())
 # Until the new core is published, adapter go.mod files must still resolve
 # against a public version. Only temporary manifests use the upcoming pin.
 ADAPTER_CORE = RELEASE.pop('adapter_core', RELEASE['core'])
+CORE_ONLY = RELEASE.pop('core_only', False)
 ADAPTERS = ('xray', 'singbox')
 
 
 def versions_for(mode):
     if mode == 'candidate':
-        return {key: version + '-rc.1' for key, version in RELEASE.items()}
+        return {key: version if CORE_ONLY and key in ADAPTERS else version + '-rc.1'
+                for key, version in RELEASE.items()}
     if mode == 'development':
         return dict(core=ADAPTER_CORE, **dict.fromkeys(ADAPTERS, 'v0.0.0'))
     return RELEASE
@@ -73,6 +76,18 @@ def package(proxy, module, source, versions, mode):
             archive.write(ROOT / 'LICENSE', f'{module}@{version}/LICENSE')
 
 
+def published_adapter(proxy, module, version):
+    # A Core-only rehearsal must use the released zip and its original Core pin.
+    # Fetch it outside the checkout with the host's normal cache and sum checks.
+    info = json.loads(subprocess.check_output(
+        ['go', 'mod', 'download', '-json', f'{module}@{version}'],
+        cwd=proxy, env=dict(os.environ, GOWORK='off')))
+    dest = proxy / module / '@v'
+    dest.mkdir(parents=True)
+    for key, ext in [('Info', 'info'), ('GoMod', 'mod'), ('Zip', 'zip')]:
+        shutil.copyfile(info[key], dest / f'{version}.{ext}')
+
+
 def clean_revision():
     def git(*args):
         return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
@@ -94,6 +109,8 @@ def stage_manifests(proxy, revision):
         work = Path(tmp)
         modules = {}
         for component, version in RELEASE.items():
+            if CORE_ONLY and component in ADAPTERS:
+                continue
             prefix = '' if component == 'core' else component + '/'
             module = CORE if not prefix else f'{CORE}/{component}'
             data = (proxy / module / '@v' / f'{version}.mod').read_bytes()
@@ -141,12 +158,16 @@ def check(mode, stage=False):
         for component in ('core', *ADAPTERS):
             module = CORE if component == 'core' else f'{CORE}/{component}'
             version = versions[component]
-            if component != 'core':
+            requirements = f'require {module} {version}\n'
+            if component in ADAPTERS and CORE_ONLY and mode != 'development':
+                published_adapter(proxy, module, version)
+                requirements += f'require {CORE} {versions["core"]}\n'
+            elif component != 'core':
                 package(proxy, module, ROOT / component, versions, mode)
             host = tmp / component
             host.mkdir()
             (host / 'go.mod').write_text(
-                f'module example.org/{component}host\n\ngo 1.27.0\n\nrequire {module} {version}\n')
+                f'module example.org/{component}host\n\ngo 1.27.0\n\n{requirements}')
             if upstream == 'off':
                 seed_external_sums(host, ROOT if component == 'core' else ROOT / component)
             # Populate the fresh cache from this checkout alone before allowing
@@ -156,7 +177,7 @@ def check(mode, stage=False):
                            env=dict(env, GOPROXY=proxy.as_uri()), cwd=host, check=True)
             packages = [module]
             if component == 'core':
-                packages.append(f'{CORE}/provider/...')
+                packages.extend([f'{CORE}/exit', f'{CORE}/provider/...'])
             subprocess.run(['go', 'test', '-mod=mod', '-race', '-count=1', *packages],
                            env=env, cwd=host, check=True)
             for name, want in expected.items():

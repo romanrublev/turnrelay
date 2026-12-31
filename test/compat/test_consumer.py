@@ -70,11 +70,33 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual((self.root / 'go.sum').read_text(), external)
         self.assertIn('published', source.read_text())
 
+    @patch.object(consumer, 'CORE_ONLY', True)
+    def test_core_patch_keeps_published_adapter_versions(self):
+        versions = consumer.versions_for('candidate')
+        self.assertEqual(versions['core'], consumer.RELEASE['core'] + '-rc.1')
+        for component in consumer.ADAPTERS:
+            self.assertEqual(versions[component], consumer.RELEASE[component])
+            self.assertEqual(consumer.versions_for('development')[component], 'v0.0.0')
+
+    @patch.object(consumer, 'CORE_ONLY', True)
+    @patch.object(consumer, 'clean_revision', return_value='abc')
+    def test_core_patch_only_stages_the_root(self, revision):
+        proxy = self.root / 'proxy'
+        root = proxy / self.core / '@v'
+        root.mkdir(parents=True)
+        (root / f"{consumer.RELEASE['core']}.mod").write_bytes(b'core')
+        consumer.stage_manifests(proxy, 'abc')
+        out = self.root / 'dist/rehearsal/abc'
+        index = json.loads((out / 'manifest.json').read_text())
+        self.assertEqual(set(index['modules']), {self.core})
+        self.assertEqual({p.name for p in out.iterdir()}, {'go.mod', 'manifest.json'})
+
     def test_reject_manifest_drift(self):
         for old, new in [('/xray', '/wrong'), (self.version, 'v0.0.0'), ('..', '../wrong')]:
             with self.subTest(old=old), self.assertRaises(ValueError):
                 self.prepare(self.original.replace(old, new))
 
+    @patch.object(consumer, 'CORE_ONLY', False)
     @patch.object(consumer, 'clean_revision', return_value='abc')
     def test_stage_validated_bytes(self, revision):
         proxy = self.root / 'proxy'
