@@ -29,6 +29,12 @@ go get github.com/romanrublev/turnrelay/xray@v0.2.1
 
 ## Upgrade the Xray adapter
 
+For Xray-core v26.12.31, [build the xray/v0.3.0 candidate locally](#build-locally).
+The [session API changed](https://github.com/XTLS/Xray-core/pull/7830).
+If you construct a dispatch context yourself, pass a single
+`*session.Outbound` to `session.ContextWithOutbound`. The usual
+`core.Dial` and handler registration calls stay the same.
+
 `xray/v0.2.1` targets Xray-core v26.12.22. Replace the old
 `GetFeature` lookup with [`v.Outbound.AddHandler(ctx, handler)`](../xray/README.md#register-a-handler).
 If you call `Handler.Dispatch` directly, pass `*buf.Link` from

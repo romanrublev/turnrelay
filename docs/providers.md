@@ -1,7 +1,7 @@
 # Temporary TURN credentials in embedded Go applications
 
 Automatic renewal and named sources require **Core v1.2.0** or later.
-The `xray/v0.2.1` adapter selects this Core version. Existing
+The published `xray/v0.2.1` and local `xray/v0.3.0` candidate select this Core version. Existing
 `xray/v0.2.0` hosts can upgrade Core directly. The sing-box callback
 requires `singbox/v1.1.0` or later.
 
@@ -117,7 +117,7 @@ For a local checkout, follow the [development instructions](migration.md#build-l
 
 ```sh
 go get github.com/romanrublev/turnrelay@v1.2.0
-# For embedded Xray
+# For embedded Xray-core v26.12.22
 go get github.com/romanrublev/turnrelay/xray@v0.2.1
 # For embedded sing-box
 go get github.com/romanrublev/turnrelay/singbox@v1.1.0

@@ -108,10 +108,15 @@ Verify the root import first. For each adapter, check the staged manifest,
 remove any development replacement, run `go mod tidy` against the real root,
 review the sums and repeat tests from a clean host before tagging. Verify
 the [versioned imports](migration.md#install-the-release) from fresh Go
-modules after each tag. The tags for this release are `v1.2.0`, `xray/v0.2.1` and
-`singbox/v1.1.0`. After Core is available, update both adapter pins and
-sums, remove `adapter_core` from the version file and rerun the rehearsal
-on the new revision. Publish only after explicit approval.
+modules after each tag.
+
+For the Xray-core v26.12.31 update, only `xray/v0.3.0` is a new release
+candidate. Keep the existing Core `v1.2.0` and `singbox/v1.1.0` tags.
+Publish only after explicit approval. Once the public Go proxy serves the
+adapter, remove its local replacement from `examples/xray-paired/go.mod`,
+run `go mod tidy` there and repeat `make check-xray-examples`. Verify
+the example outside the checkout with `GOWORK=off` before updating the
+installation commands and marking the adapter as published.
 
 ## Follow-up validation
 

@@ -10,8 +10,8 @@
 | --- | --- |
 | `make check` | Vet, гонки, сборка ядра, границы зависимостей и манифесты трёх модулей |
 | `make api-check` | Проверка [API](docs/api-v1.md) и отдельного приложения под детектором гонок. Перед обновлением эталона через `go run ./test/compat/testdata/api` разберите все отличия. |
-| `make xray` | Xray v26.12.22 с локальным парным узлом |
-| `make xray-main` | Тот же адаптер на предыдущей ревизии Xray `900fb489636b` |
+| `make xray` | Xray v26.12.31 с локальным парным узлом |
+| `make xray-main` | Тот же адаптер на предыдущей ревизии Xray `dac0d69edc43` |
 | `make check-xray-examples` | Сверка версий Xray, vet и тесты с детектором гонок для парного примера и FinalMask |
 | `make xray-tip` | Проверка адаптера и FinalMask на одной и той же текущей ревизии main Xray |
 | `make singbox check-latest` | Закреплённый и актуальный стабильный sing-box |

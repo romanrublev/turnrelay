@@ -2,7 +2,7 @@
 
 [API contract](api-v1.md) · [Migration and rollback](migration.md) · [Release checks](release-v1.md)
 
-**Xray adapter checked locally on 2026-12-24.** Versions identify specific test inputs.
+**Xray adapter checked locally on 2026-12-31.** Versions identify specific test inputs.
 Use Go 1.27 and a C compiler for the race detector. The core and adapters
 have [separate versions](../release/versions.json). Applications import
 and register the adapter in Go. Stock Xray-core and sing-box binaries
@@ -13,6 +13,7 @@ The application signals network changes with `Dialer.Handover`. The call
 returns without waiting for reconnection. Verify a fresh application reply.
 
 [Core v1.2.0](release-notes-v1.2.md) supports [temporary TURN credentials](providers.md).
+For v26.12.31, use the [local xray/v0.3.0 candidate](migration.md#build-locally).
 For Xray-core v26.12.22, `xray/v0.2.1` selects Core v1.2.0. Hosts on
 `xray/v0.2.0` can select Core v1.2.0 explicitly. For sing-box v1.14.10,
 the host callback requires `singbox/v1.1.0` or later.
@@ -25,8 +26,9 @@ cover single-worker UDP rotation only.
 
 | Host and revision | What the check exercises | Boundary |
 | --- | --- | --- |
-| [Xray-core v26.12.22](../xray/go.mod) · `cb0b20ee851d` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Experimental `xray/v0.2.1`. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
-| [Xray-core snapshot](../test/compat/check.sh) · `900fb489636b` | `make xray-main` repeats vet and race tests on the same adapter source with the local core. | Fixed regression test on an earlier commit. |
+| [Xray-core v26.12.31](../xray/go.mod) · `b1ed35bdafa1` | `make xray` dispatches UDP through an embedded instance and local Pion TURN. Two independent links reconnect after the host signals a TURN restart. Removing the tagged handler closes its flows. | Local `xray/v0.3.0` candidate. One fixed peer, separate socket per flow. No stock JSON registration or TCP forwarding. |
+| [Xray-core snapshot](../test/compat/check.sh) · `dac0d69edc43` | `make xray-main` repeats vet and race tests on the same adapter source with the local core. | First snapshot with the new outbound API. |
+| [Xray-core v26.12.22](https://github.com/romanrublev/turnrelay/tree/xray/v0.2.1/xray) · `cb0b20ee851d` | Published `xray/v0.2.1` uses the previous session API. | Keep this adapter if your host still uses `session.OutboundsFromContext`. |
 | [Xray-core v26.11.9](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray) · `676eaf66f8f0` | Published `xray/v0.1.2` uses the older outbound manager and `transport.Link`. | Historical release. See [migration](migration.md) before updating the embedded host. |
 | [sing-box v1.14.10](../singbox/go.mod) | `make singbox` tests static and host callback registration, lifecycle, fixed-peer UDP and optional exit TCP/UDP. `make check-latest` resolves and prints the current stable dependency in a separate host. | `singbox/v1.1.0`. Fixed-peer mode allows one active view per outbound. Exit mode requires the matching peer, session password and certificate pin. |
 | [Mihomo v1.19.35](../test/compat/check.sh) | `make mihomo` links the core and exit packages alongside Mihomo's outbound package. | Build check only. No outbound or traffic test. |
@@ -34,6 +36,15 @@ cover single-worker UDP rotation only.
 See the [Xray design](xray.md) for the public registration interface, allocation
 budget and the [Xray discussion #7718](https://github.com/XTLS/Xray-core/discussions/7718). Upstream
 acceptance is independent of the core release.
+
+## Xray adapter v0.3.0 candidate checks on 2026-12-31
+
+On macOS arm64 with Go 1.27.2 the adapter passed ten consecutive runs
+with the race detector. Both the pinned release and `make xray-main`
+passed the credential renewal test with the local Core. `make xray-tip`
+resolved to `b1ed35bdafa1`. The two-flow restart example, mKCP provider
+tests and five local transport combinations passed on loopback.
+Earlier WAN measurements refer to other revisions.
 
 ## Xray adapter v0.2.0 checks on 2026-12-24
 
@@ -47,11 +58,11 @@ used local TURN servers. The earlier WAN results cover a different revision.
 ## Xray example modules
 
 Run these commands at the repository root. The paired, dynamic and FinalMask
-examples use separate Go modules pinned to Xray-core v26.12.22.
+examples use separate Go modules pinned to Xray-core v26.12.31.
 
 | Command | Scope | Limit |
 | --- | --- | --- |
-| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | The [example manifest](../examples/xray-paired/go.mod) pins Core and the fixed-peer adapter. The host signals the restart. |
+| [`make xray-paired`](../examples/xray-paired/README.md) | Two independent UDP flows exchange packets across a local TURN restart with explicit handover. | The [example manifest](../examples/xray-paired/go.mod) uses published Core and a local replacement for the adapter. The host signals the restart. |
 | [`make xray-dynamic`](../examples/xray-dynamic/README.md) | One mKCP stream across three TURN accounts, including fallback after HTTP 429. | Local Core and paired FinalMask on loopback. The issuer and relays run in the example process. |
 | [`make xray-finalmask`](../experiments/xray-finalmask/README.md) | Multiple mKCP clients on one UDP FinalMask listener, explicit and automatic recovery. | The paired mask is independent of Xray's built-in TURN client and the released adapter. |
 | [`make xray-transports`](../experiments/xray-finalmask/TRANSPORTS.md) | Local core with mKCP. Exercises UDP, TCP and verified TLS to TURN. | Temporary local replacement, IPv4 loopback only. |
@@ -62,7 +73,8 @@ examples use separate Go modules pinned to Xray-core v26.12.22.
 
 The [CI workflow](../.github/workflows/ci.yml) runs `make check-xray-examples`
 on Ubuntu and macOS. The command compares the selected Xray version in
-all three modules with the adapter, checks their manifests, runs vet and race
+all three modules with the adapter, checks the paired adapter version against
+`release/versions.json`, verifies the manifests, runs vet and race
 tests, and runs the paired example.
 
 For a separate check against the latest upstream code, `make xray-tip`
@@ -70,7 +82,7 @@ requires network access. It resolves the XTLS/Xray-core `main` SHA once
 and tests the local outbound and FinalMask lab against that commit in
 separate temporary copies. Record the printed SHA when reporting a result.
 The [upstream workflow](../.github/workflows/xray-tip.yml) is scheduled
-for Mondays at 06:17 UTC.
+daily at 06:17 UTC.
 
 ## What to repeat on the release revision
 

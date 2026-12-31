@@ -1,9 +1,9 @@
 # Xray-core integration decision
 
-The [external outbound](../xray/README.md) `xray/v0.2.1` pairs
-Core v1.2.0 with embedded Xray-core [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)
-(`cb0b20ee851d`). Register it in Go. Stock JSON alone cannot load it.
-For v26.11.9, keep `xray/v0.1.2`.
+The [local xray/v0.3.0 candidate](../xray/README.md) pairs
+Core v1.2.0 with embedded Xray-core [v26.12.31](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31)
+(`b1ed35bdafa1`). Register it in Go. Stock JSON alone cannot load it.
+For v26.12.22, keep `xray/v0.2.1`. For v26.11.9, keep `xray/v0.1.2`.
 
 ## Try the paired outbound
 
@@ -17,7 +17,7 @@ write only confirms queueing. Check an application reply after switching paths.
 ## Try UDP FinalMask separately
 
 `make xray-finalmask` runs the [loopback mKCP experiment](../experiments/xray-finalmask/README.md)
-with client and server on Xray-core v26.12.22.
+with client and server on Xray-core v26.12.31.
 Independent clients share one mKCP listener. The tests cover explicit
 handover, the legacy three-second TURN socket timeout and a separate
 opt-in `ClientWithRecovery` that checks for fresh replies from the exit.
@@ -47,8 +47,9 @@ to use the original PR commit.
 
 ## Why an external outbound
 
-Xray-core v26.12.22 includes the [client-side TURN mask](https://github.com/XTLS/Xray-core/tree/v26.12.22/transport/internet/finalmask/turn)
-from [#7532](https://github.com/XTLS/Xray-core/pull/7532).
+Xray-core v26.12.31 includes the [client-side TURN mask](https://github.com/XTLS/Xray-core/tree/v26.12.31/transport/internet/finalmask/turn)
+from [#7532](https://github.com/XTLS/Xray-core/pull/7532). It connects to the TURN
+server over UDP. [TCP and TLS](https://github.com/XTLS/Xray-core/issues/7753) are under discussion.
 Use that path for standard TURN allocations to UDP destinations.
 
 TurnRelay owns a session with one specific remote node. The node speaks
@@ -66,9 +67,10 @@ sessions it can afford. XHTTP and XDRIVE do not supply this packet contract.
 - [Adapter tests](../xray/handler_test.go) cover isolation, rejection of
   other destinations, cancellation, shutdown and blocked setup. The adapter
   cannot make a factory that ignores context cancellable.
-- Xray v26.12.22 exposes `v.Outbound` and `v.Dispatcher` on the instance.
-  The handler implements `app/outbound.Handler` with `*buf.Link`.
-  `make xray-main` repeats the adapter tests on snapshot `900fb489636b`
+- Xray v26.12.31 exposes `v.Outbound` and `v.Dispatcher` on the instance.
+  The handler implements `app/outbound.Handler` with `*buf.Link` and reads
+  the UDP destination via `session.OutboundFromContext`.
+  `make xray-main` repeats the adapter tests on snapshot `dac0d69edc43`
   with the same Go source. `make xray-tip` checks the current upstream branch.
 - The released outbound supports fixed-peer UDP only. It has no TCP or
   FinalMask support. Neither loopback exercise measures WAN recovery.

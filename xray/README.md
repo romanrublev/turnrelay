@@ -1,7 +1,7 @@
 # TurnRelay Core for embedded Xray
 
 An experimental Go outbound for an application embedding Xray-core. The adapter
-uses the public outbound manager in Xray [v26.12.22](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22) (`cb0b20ee851d`). A host must
+uses the public outbound manager in Xray [v26.12.31](https://github.com/XTLS/Xray-core/releases/tag/v26.12.31) (`b1ed35bdafa1`). A host must
 register the handler in Go. Stock Xray JSON configuration cannot load it.
 
 Each Xray UDP flow opens its own TurnRelay session. The only destination is the
@@ -16,21 +16,29 @@ repository root to exercise the pinned adapter with the local Core.
 
 ## Register a handler
 
-Install the adapter and Core in your Go 1.27 host module. Remove any
-local TurnRelay replacements first.
+For **Xray-core v26.12.31**, use the [local build instructions](../docs/migration.md#build-locally)
+with the `xray/v0.3.0` candidate. The [paired example](../examples/xray-paired/)
+already selects this checkout. Run `make xray-paired` at the repository root.
+
+**Upgrading from v0.2.x**. Xray now stores a [single outbound](https://github.com/XTLS/Xray-core/pull/7830)
+in each context. Hosts calling `core.Dial` need no changes. Hosts constructing
+contexts directly must use `session.ContextWithOutbound(ctx, ob)`. Missing
+outbounds and mismatched original targets are rejected before opening a socket.
+
+For Xray-core v26.12.22, use the published adapter in a host without local replacements.
 
 ```sh
 go get github.com/romanrublev/turnrelay@v1.2.0 github.com/romanrublev/turnrelay/xray@v0.2.1
 ```
 
 **Upgrading from v0.1.x**. Register via `v.Outbound.AddHandler` in
-Xray-core v26.12.22. Direct callers of `Handler.Dispatch` must pass
+Xray-core v26.12.22 or v26.12.31. Direct callers of `Handler.Dispatch` must pass
 `*buf.Link` from `github.com/xtls/xray-core/common/buf`.
 For Xray-core v26.11.9, keep
 [`xray/v0.1.2`](https://github.com/romanrublev/turnrelay/tree/xray/v0.1.2/xray).
 
 After adding the imports, run `go mod tidy` and compare
-`go list -m github.com/xtls/xray-core` with [go.mod](go.mod). Go resolves
+`go list -m github.com/xtls/xray-core` with the manifest for your adapter version. Go resolves
 the release by commit because the module path has no `/v26` suffix.
 See the [paired example](../examples/xray-paired/) for a complete host.
 
@@ -116,7 +124,7 @@ allocation can still consume replies during that interval. The test does
 not measure automatic outage detection, recovery time or packet loss.
 
 `make xray-main` repeats the adapter tests on the earlier snapshot
-`900fb489636b` with the local core. Both versions use the same source.
+`dac0d69edc43` with the local core. Both versions use the same source.
 For a moving target, `make xray-tip` resolves upstream `main` once and
 checks the adapter and the separate FinalMask experiment in temporary
 copies. It needs network access and prints the tested commit.
