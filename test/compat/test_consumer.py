@@ -79,6 +79,30 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(consumer.versions_for('development')[component], 'v0.0.0')
 
     @patch.object(consumer, 'CORE_ONLY', True)
+    def test_patch_host_selects_core_without_repacking_the_adapter(self):
+        versions = consumer.versions_for('candidate')
+        version = versions['xray']
+        proxy = self.root / 'proxy'
+        proxy.mkdir()
+        published = {}
+        for key, data in [('GoMod', self.original.split('replace')[0]),
+                          ('Info', 'published metadata'), ('Zip', 'published archive')]:
+            path = self.root / key
+            path.write_text(data)
+            published[key] = str(path)
+        host = self.root / 'host'
+        with patch.object(consumer.subprocess, 'check_output', return_value=json.dumps(published)):
+            consumer.prepare_host(host, proxy, 'xray', versions, 'candidate')
+        module = self.core + '/xray'
+        files = proxy / module / '@v'
+        self.assertEqual((files / f'{version}.zip').read_text(), 'published archive')
+        self.assertEqual((files / f'{version}.mod').read_bytes(), Path(published['GoMod']).read_bytes())
+        manifest = (host / 'go.mod').read_text()
+        self.assertIn(f'require {module} {version}\n', manifest)
+        self.assertIn(f'require {self.core} {versions["core"]}\n', manifest)
+        self.assertNotIn('replace', manifest)
+
+    @patch.object(consumer, 'CORE_ONLY', True)
     @patch.object(consumer, 'clean_revision', return_value='abc')
     def test_core_patch_only_stages_the_root(self, revision):
         proxy = self.root / 'proxy'

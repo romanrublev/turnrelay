@@ -142,6 +142,21 @@ def seed_external_sums(host, source):
         line for line in sums if not line.startswith((CORE + ' ', CORE + '/'))))
 
 
+def prepare_host(host, proxy, component, versions, mode):
+    module = CORE if component == 'core' else f'{CORE}/{component}'
+    version = versions[component]
+    requirements = f'require {module} {version}\n'
+    if component in ADAPTERS and CORE_ONLY and mode != 'development':
+        published_adapter(proxy, module, version)
+        requirements += f'require {CORE} {versions["core"]}\n'
+    elif component != 'core':
+        package(proxy, module, ROOT / component, versions, mode)
+    host.mkdir()
+    (host / 'go.mod').write_text(
+        f'module example.org/{component}host\n\ngo 1.27.0\n\n{requirements}')
+    return module
+
+
 def check(mode, stage=False):
     versions = versions_for(mode)
     revision = clean_revision() if stage else None
@@ -156,23 +171,13 @@ def check(mode, stage=False):
                    GOMODCACHE=str(tmp / 'cache'), GONOSUMDB=CORE, GONOPROXY='none',
                    GOPROXY=f'{proxy.as_uri()},{(cache/"cache/download").as_uri()},{upstream}')
         for component in ('core', *ADAPTERS):
-            module = CORE if component == 'core' else f'{CORE}/{component}'
-            version = versions[component]
-            requirements = f'require {module} {version}\n'
-            if component in ADAPTERS and CORE_ONLY and mode != 'development':
-                published_adapter(proxy, module, version)
-                requirements += f'require {CORE} {versions["core"]}\n'
-            elif component != 'core':
-                package(proxy, module, ROOT / component, versions, mode)
             host = tmp / component
-            host.mkdir()
-            (host / 'go.mod').write_text(
-                f'module example.org/{component}host\n\ngo 1.27.0\n\n{requirements}')
+            module = prepare_host(host, proxy, component, versions, mode)
             if upstream == 'off':
                 seed_external_sums(host, ROOT if component == 'core' else ROOT / component)
             # Populate the fresh cache from this checkout alone before allowing
             # fallback to the user's cache and upstream for other dependencies.
-            expected = {CORE: versions['core'], module: version}
+            expected = {CORE: versions['core'], module: versions[component]}
             subprocess.run(['go', 'mod', 'download', *(f'{k}@{v}' for k, v in expected.items())],
                            env=dict(env, GOPROXY=proxy.as_uri()), cwd=host, check=True)
             packages = [module]
