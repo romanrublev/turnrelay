@@ -1,6 +1,7 @@
 package exit
 
 import (
+	"context"
 	"errors"
 	"net"
 	"syscall"
@@ -73,11 +74,49 @@ func TestAssocUDPBindErrors(t *testing.T) {
 			}
 			pc, err := s.listenAssocUDP(t.Context())
 			if pc != nil {
-				pc.Close()
+				if err := pc.Close(); err != nil {
+					t.Error(err)
+				}
 				t.Fatal("bound a socket despite a bind error")
 			}
 			if !errors.Is(err, tc.failure) || calls != tc.wantCalls {
 				t.Fatalf("got %v after %d calls, want %v after %d", err, calls, tc.failure, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestAssocUDPBindCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		wantCalls int
+		failure   error
+	}{
+		{"provisional bind", 1, nil},
+		{"explicit bind conflict", 2, syscall.EADDRINUSE},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var s Server
+			var calls int
+			s.lc.Control = func(_, _ string, _ syscall.RawConn) error {
+				calls++
+				if calls == tc.wantCalls {
+					cancel()
+					return tc.failure
+				}
+				return nil
+			}
+			pc, err := s.listenAssocUDP(ctx)
+			if pc != nil {
+				if err := pc.Close(); err != nil {
+					t.Error(err)
+				}
+				t.Error("bound a socket despite cancellation")
+			}
+			if !errors.Is(err, context.Canceled) || calls != tc.wantCalls {
+				t.Fatalf("got %v after %d calls, want context.Canceled after %d", err, calls, tc.wantCalls)
 			}
 		})
 	}

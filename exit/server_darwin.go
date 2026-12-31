@@ -20,12 +20,18 @@ func (s *Server) listenAssocUDP(ctx context.Context) (net.PacketConn, error) {
 	// Bound the work while assocFor holds the association table lock.
 	var lastConflict error
 	for range 4 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		candidate, err := s.lc.ListenPacket(ctx, "udp", bind)
 		if err != nil {
 			return nil, err
 		}
 		addr := candidate.LocalAddr().String()
 		if err := candidate.Close(); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		pc, err := s.lc.ListenPacket(ctx, "udp", addr)
