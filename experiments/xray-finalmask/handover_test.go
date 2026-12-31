@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -165,20 +166,20 @@ func (r observedReader) ReadFrom(p []byte) (int, net.Addr, error) {
 	return n, addr, err
 }
 
-func (m *observedMask) stopReading(ctx context.Context) error {
+func (m *observedMask) stopReading(ctx context.Context) (stopped bool, err error) {
 	// Each mux PacketConn has its own read deadline. Leave writes open
 	// until SetState has waited for any in-flight mKCP flush to finish.
-	if err := m.pc.SetReadDeadline(time.Now()); err != nil {
-		return err
+	if err = m.pc.SetReadDeadline(time.Now()); err != nil {
+		err = errors.Join(err, m.pc.Close())
 	}
 	select {
-	case err := <-m.stopped:
-		if !errors.Is(err, os.ErrDeadlineExceeded) {
-			return err
+	case readErr := <-m.stopped:
+		if !errors.Is(readErr, os.ErrDeadlineExceeded) {
+			err = errors.Join(err, readErr)
 		}
-		return nil
+		return true, err
 	case <-ctx.Done():
-		return ctx.Err()
+		return false, errors.Join(err, ctx.Err(), m.pc.Close())
 	}
 }
 
@@ -186,6 +187,7 @@ type mkcpListener struct {
 	*kcp.Listener
 	mask    observedMask
 	streams []*kcp.Connection
+	closing bool
 }
 
 func newMKCPListener(t *testing.T, ctx context.Context, mask serverMask, accept func(net.Conn, int)) *mkcpListener {
@@ -197,6 +199,10 @@ func newMKCPListener(t *testing.T, ctx context.Context, mask serverMask, accept 
 	}
 	dest := xnet.DestinationFromAddr(net.UDPAddrFromAddrPort(mask.local))
 	listener, err := kcp.NewListener(ctx, dest.Address, dest.Port, cfg, func(_ context.Context, c stat.Connection) {
+		if l.closing {
+			terminateMKCP(c)
+			return
+		}
 		// Track even unexpected accepts until the reader has stopped.
 		l.streams = append(l.streams, c.(*kcp.Connection))
 		accept(c, len(l.streams))
@@ -228,32 +234,58 @@ func terminateMKCP(c net.Conn) {
 	}
 }
 
-func (l *mkcpListener) shutdown(t *testing.T) int {
+func (l *mkcpListener) shutdown(t *testing.T, wait func()) int {
 	t.Helper()
 	// Tests may already have timed out, and t.Context is canceled before Cleanup.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := l.mask.stopReading(ctx); err != nil {
-		t.Errorf("stopping mKCP reader: %v", err)
-		closeFixture(t, l.Listener)
-		return 0
+	n, err := l.drain(ctx, wait)
+	if err != nil {
+		t.Errorf("stopping mKCP listener: %v", err)
 	}
-	for _, c := range l.streams {
-		terminateMKCP(c)
+	return n
+}
+
+func (l *mkcpListener) drain(ctx context.Context, wait func()) (int, error) {
+	stopped, err := l.mask.stopReading(ctx)
+	if !stopped {
+		// Xray's OnReceive holds the listener lock around the callback. A
+		// packet read just before forced close must not start a late echo.
+		l.Lock()
+		l.closing = true
+		l.Unlock()
+	}
+	n := len(l.streams)
+	done := make(chan struct{})
+	go func() {
+		// Terminate releases Xray's receive buffers. Even on a timeout
+		// those buffers must outlive the echo's last Read.
+		if wait != nil {
+			wait()
+		}
+		for _, c := range l.streams {
+			terminateMKCP(c)
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return n, errors.Join(err, fmt.Errorf("joining mKCP workers: %w", ctx.Err()), l.mask.pc.Close())
+	}
+	if !stopped {
+		return n, err
 	}
 	// SetState schedules Terminate asynchronously. Listener.Close would
 	// call it a second time on any stream still awaiting removal.
 	for l.ActiveConnections() != 0 {
 		select {
 		case <-ctx.Done():
-			t.Errorf("%d mKCP streams still active: %v", l.ActiveConnections(), ctx.Err())
-			closeFixture(t, l.mask.pc)
-			return len(l.streams)
+			return n, errors.Join(err, fmt.Errorf("%d mKCP streams still active: %w", l.ActiveConnections(), ctx.Err()), l.mask.pc.Close())
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	closeFixture(t, l.Listener)
-	return len(l.streams)
+	return n, errors.Join(err, l.Close())
 }
 
 type mkcpPair struct {
@@ -269,7 +301,7 @@ func withMKCP(t *testing.T, f *fixture, run func(mkcpPair)) {
 		t.Fatalf("mKCP MTU %d exceeds %d", config.Mtu, MaxPacket)
 	}
 	listener, accepted := f.listenMKCP(t, 1)
-	defer listener.shutdown(t)
+	defer listener.shutdown(t, nil)
 	dial := &internet.MemoryStreamConfig{ProtocolSettings: config, FinalMask: f.clientMask}
 	client, err := kcp.DialKCP(f.ctx, f.dest, dial)
 	if err != nil {

@@ -2,7 +2,9 @@ package finalmask
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -70,13 +72,88 @@ func TestMKCPStopReadingKeepsWrites(t *testing.T) {
 
 	// A flush already in progress can write after Xray's final ReadFrom.
 	go server.ReadFrom(buf)
-	if err := mask.stopReading(f.ctx); err != nil {
+	if _, err := mask.stopReading(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := server.WriteTo(want, peer); err != nil || n != len(want) {
 		t.Fatalf("write after final read: %d bytes, %v", n, err)
 	}
 	checkBytes(t, client, want)
+}
+
+// A ping opens a real Xray stream without leaving unacknowledged payloads.
+func idleMKCPStream(t *testing.T, f *fixture) (*mkcpListener, *kcp.Connection) {
+	t.Helper()
+	listener, accepted := f.listenMKCP(t, 1)
+	client, err := f.clientMask.DialUDP(f.ctx, f.dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFixture(t, client)
+	ping := kcp.CmdOnlySegment{Conv: 1, Cmd: kcp.CommandPing}
+	b := make([]byte, ping.ByteSize())
+	ping.Serialize(b)
+	if n, err := client.Write(b); err != nil || n != len(b) {
+		t.Fatalf("ping: %d bytes, %v", n, err)
+	}
+	select {
+	case c := <-accepted:
+		return listener, c.(*kcp.Connection)
+	case <-f.ctx.Done():
+		t.Fatal(f.ctx.Err())
+		return nil, nil
+	}
+}
+
+func TestMKCPListenerReadFailure(t *testing.T) {
+	f := loopback(t)
+	listener, stream := idleMKCPStream(t, f)
+	closeFixture(t, listener.mask.pc)
+	n, err := listener.drain(f.ctx, nil)
+	if !errors.Is(err, net.ErrClosed) || n != 1 || stream.State() != kcp.StateTerminated || listener.ActiveConnections() != 0 {
+		t.Fatalf("stopped %d streams, state=%d active=%d error=%v", n, stream.State(), listener.ActiveConnections(), err)
+	}
+}
+
+type echoReader struct {
+	net.Conn
+	reading chan struct{}
+}
+
+func (r echoReader) Read(b []byte) (int, error) {
+	select {
+	case r.reading <- struct{}{}:
+	default:
+	}
+	return r.Conn.Read(b)
+}
+
+func TestMKCPCancelEcho(t *testing.T) {
+	f := loopback(t)
+	listener, stream := idleMKCPStream(t, f)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	r := echoReader{stream, make(chan struct{}, 1)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		echoMKCP(t, ctx, r)
+	}()
+	select {
+	case <-r.reading:
+	case <-f.ctx.Done():
+		t.Fatal(f.ctx.Err())
+	}
+	cancel()
+	n, err := listener.drain(f.ctx, func() {
+		<-done
+		if state := stream.State(); state != kcp.StateActive {
+			t.Errorf("connection released before echo returned: state=%d", state)
+		}
+	})
+	if err != nil || n != 1 || stream.State() != kcp.StateTerminated || listener.ActiveConnections() != 0 {
+		t.Fatalf("stopped %d streams, state=%d active=%d error=%v", n, stream.State(), listener.ActiveConnections(), err)
+	}
 }
 
 type streamPair struct {
@@ -91,7 +168,7 @@ func runMultiClient(t *testing.T, f *fixture, count int, restartTURN bool) {
 	listener, accepted := f.listenMKCP(t, count)
 	pairs := make([]streamPair, count)
 	closeStreams := sync.OnceFunc(func() {
-		if got := listener.shutdown(t); got != count {
+		if got := listener.shutdown(t, nil); got != count {
 			t.Errorf("accepted %d mKCP streams, want %d", got, count)
 		}
 		for _, pair := range pairs {

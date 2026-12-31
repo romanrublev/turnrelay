@@ -155,30 +155,12 @@ func (l *nodeLab) startExitWithOptions(t *testing.T, trials int, opts mux.Server
 			return
 		}
 		t.Logf("exit accepted stream %d", count)
-		workers.Go(func() {
-			if err := c.SetDeadline(time.Now().Add(90 * time.Second)); err != nil {
-				t.Error(err)
-				return
-			}
-			if _, err := io.Copy(c, c); err != nil && ctx.Err() == nil {
-				t.Logf("echo ended: %v", err)
-			}
-		})
+		workers.Go(func() { echoMKCP(t, ctx, c) })
 	})
 	t.Cleanup(func() {
-		if got := listener.shutdown(t); got != trials {
-			t.Errorf("exit counted %d mKCP streams for %d trials", got, trials)
-		}
 		closeFixture(t, exit)
-		done := make(chan struct{})
-		go func() {
-			workers.Wait()
-			close(done)
-		}()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("exit workers did not stop")
+		if got := listener.shutdown(t, workers.Wait); got != trials {
+			t.Errorf("exit counted %d mKCP streams for %d trials", got, trials)
 		}
 	})
 	workers.Go(func() {
@@ -206,6 +188,42 @@ func (l *nodeLab) startExitWithOptions(t *testing.T, trials int, opts mux.Server
 		t.Fatal(err)
 	}
 	t.Logf("SRTP exit ready on %s", l.exit)
+}
+
+func echoMKCP(t *testing.T, ctx context.Context, c net.Conn) {
+	end := time.Now().Add(90 * time.Second)
+	if err := c.SetWriteDeadline(end); err != nil {
+		t.Error(err)
+		return
+	}
+	if _, err := io.Copy(c, echoSource{c, ctx, end}); err != nil && ctx.Err() == nil {
+		t.Logf("echo ended: %v", err)
+	}
+}
+
+type echoSource struct {
+	net.Conn
+	ctx context.Context
+	end time.Time
+}
+
+func (r echoSource) Read(b []byte) (int, error) {
+	// Xray reads its deadline without locking and changing it cannot
+	// wake a pending Read. Only the echo worker may update the deadline.
+	for r.ctx.Err() == nil {
+		until := time.Now().Add(100 * time.Millisecond)
+		if until.After(r.end) {
+			until = r.end
+		}
+		if err := r.SetReadDeadline(until); err != nil {
+			return 0, err
+		}
+		n, err := r.Conn.Read(b)
+		if n != 0 || !errors.Is(err, kcp.ErrIOTimeout) || !until.Before(r.end) {
+			return n, err
+		}
+	}
+	return 0, r.ctx.Err()
 }
 
 // Measure actual indications at the client. A send attempt alone cannot
